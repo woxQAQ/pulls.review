@@ -203,6 +203,12 @@ func run(args []string) error {
 		Pick:     pickDirectory,
 		OnActive: showProject,
 	}
+	// A launch without arguments restores the last project without calling Add or
+	// SetActive: point the watcher at it here, or its edits would go unwatched until the
+	// user switches projects.
+	if active, _ := registry.Entries(); active != "" {
+		showProject(active)
+	}
 	git := &gitx.GitService{Locator: registry}
 	storage := &store.StorageService{Locator: registry, GlobalDir: filepath.Join(directories.config, "cache")}
 	credentials := &creds.CredentialsService{}
