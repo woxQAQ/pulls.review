@@ -43,22 +43,20 @@ function ready(agent: AgentInfo): boolean {
   return agent.source !== 'installable' && agent.source !== 'missing'
 }
 
-/**
- * The picker's options: everything that runs here, and the chosen agent even when it does not,
- * because a choice that vanished from its own picker reads as a bug rather than as "download it
- * first".
- */
-const options = computed(() => {
-  const list = (agents.value ?? []).filter(ready)
-  const chosen = current.value
-  return chosen && !ready(chosen) ? [chosen, ...list] : list
-})
+/** The picker's first group: everything that runs here as it is, no download first. */
+const installed = computed(() => (agents.value ?? []).filter(ready))
 
-/** The agents this machine cannot run yet, the chosen one first: it is the one being asked for. */
+/**
+ * The picker's second group: what a download would make runnable. The chosen agent leads even
+ * when this machine has no build for it, because a choice that vanished from its own picker
+ * reads as a bug rather than as "download it first".
+ */
 const downloadable = computed(() => {
-  const list = (agents.value ?? []).filter(agent => !ready(agent))
-  const index = list.findIndex(agent => agent.id === props.llmSettings.acpAgent)
-  return index > 0 ? [list[index]!, ...list.slice(0, index), ...list.slice(index + 1)] : list
+  const list = (agents.value ?? []).filter(agent => agent.source === 'installable')
+  const chosen = current.value
+  return chosen && !ready(chosen) && !list.some(agent => agent.id === chosen.id)
+    ? [chosen, ...list]
+    : list
 })
 
 /** The ways the backend reaches an agent (`source` on `AgentInfo`). */
@@ -208,7 +206,7 @@ const host = useTemplateRef<HTMLElement>('host')
       <span class="i-ph:circle-notch animate-spin" aria-hidden="true" />
       {{ $t('settings.llm.agentDetecting') }}
     </p>
-    <p v-else-if="!options.length" class="text-sm color-faint">
+    <p v-else-if="!installed.length && !downloadable.length" class="text-sm color-faint">
       {{ $t('settings.llm.acpNone') }}
     </p>
     <div v-else ref="host" class="flex flex-col gap-2">
@@ -220,37 +218,37 @@ const host = useTemplateRef<HTMLElement>('host')
         <option value="" disabled>
           {{ $t('settings.llm.agentPick') }}
         </option>
-        <option v-for="agent in options" :key="agent.id" :value="agent.id">
-          {{ agent.name }} · {{ sourceLabel(agent.source) }}{{ agent.version ? ` (${agent.version})` : '' }}
-        </option>
+        <optgroup v-if="installed.length" :label="$t('settings.llm.acpGroupReady')">
+          <option v-for="agent in installed" :key="agent.id" :value="agent.id">
+            {{ agent.name }} · {{ sourceLabel(agent.source) }}{{ agent.version ? ` (${agent.version})` : '' }}
+          </option>
+        </optgroup>
+        <optgroup v-if="downloadable.length" :label="$t('settings.llm.acpSourceInstallable')">
+          <option v-for="agent in downloadable" :key="agent.id" :value="agent.id">
+            {{ agent.name }} · {{ sourceLabel(agent.source) }}{{ agent.version ? ` (${agent.version})` : '' }}
+          </option>
+        </optgroup>
       </select>
+      <div v-if="current?.source === 'installable'" class="flex flex-wrap items-center gap-2">
+        <ActionButton
+          :disabled="busy !== ''"
+          icon="i-ph:download-simple-duotone"
+          @click="install(current!)"
+        >
+          {{ $t('settings.llm.acpDownload') }}
+        </ActionButton>
+        <span v-if="progress" class="max-w-full truncate text-xs font-mono op-fade">
+          {{ progressText }}
+        </span>
+      </div>
       <p v-if="current" class="break-all text-xs font-mono op-fade">
         {{ current.command }}
       </p>
     </div>
     <template #description>
       {{ $t('settings.llm.acpHint') }}
+      {{ current && !ready(current) ? $t('settings.llm.acpInstallHint') : '' }}
       <a v-if="current?.url" :href="current.url" target="_blank" rel="noopener" class="text-primary hover:underline">{{ current.name }}</a>
-    </template>
-  </FormField>
-
-  <FormField v-if="downloadable.length" :label="$t('settings.llm.acpUnavailable')">
-    <div class="flex flex-wrap items-center gap-2">
-      <ActionButton
-        v-for="agent in downloadable"
-        :key="agent.id"
-        :disabled="busy !== ''"
-        icon="i-ph:download-simple-duotone"
-        @click="install(agent)"
-      >
-        {{ agent.name }}
-      </ActionButton>
-    </div>
-    <template #description>
-      <span v-if="progress" class="block max-w-full truncate font-mono">
-        {{ progressText }}
-      </span>
-      <span v-else>{{ $t('settings.llm.acpInstallHint') }}</span>
     </template>
   </FormField>
 
