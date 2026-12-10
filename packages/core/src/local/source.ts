@@ -1,12 +1,13 @@
 import type { Commit, DiffsPayload } from '../types/diff'
 import type { DiffSource } from '../types/source'
 import type { LocalTarget } from './target'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { lstat, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { devNull, tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
+import { computeContentHash } from '../patch-parser'
 import { serializeRef } from '../types/source'
 import { git, tryGit } from './git'
-import { composeLocalPayload, localDiffEnds, WORKTREE_PREFIX } from './payload'
+import { composeLocalPayload, WORKTREE_PREFIX } from './payload'
 import { parseTarget } from './target'
 
 /** Pinned so `patch-parser` always reads the same shape: no colors, no external tools, plain prefixes, full blob shas. */
@@ -59,6 +60,32 @@ async function resolveTarget(root: string, target: LocalTarget, text: string): P
 }
 
 /**
+ * The working tree's cheap, content-sensitive identity: the base, then every path
+ * `git status` names with its size and mtime appended. The real index's stat cache makes
+ * the status read fast even on a huge checkout (unlike `worktreeDiff`'s throwaway index,
+ * which re-hashes every file), and the appended stats make a second edit of the same file
+ * move the probe. A path that vanishes mid-read is recorded as `!` rather than failing.
+ *
+ * The desktop app's Go backend builds this byte-for-byte identically
+ * (`gitx.WorktreeProbe`): the payload's worktree sha and the source's `fingerprint()`
+ * are one formula, whatever host runs `git`.
+ */
+async function worktreeProbe(root: string, base: string): Promise<string> {
+  const status = await git(root, ['-c', 'core.quotePath=false', 'status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all'])
+  const entries = status.split('\0').filter(Boolean)
+  const parts = await Promise.all(entries.map(async (entry) => {
+    try {
+      const stat = await lstat(join(root, entry.slice(3)), { bigint: true })
+      return `${entry}|${stat.size}|${stat.mtimeNs}`
+    }
+    catch {
+      return `${entry}|!`
+    }
+  }))
+  return [base, ...parts].join('\n')
+}
+
+/**
  * The working tree against `base`, untracked files included.
  *
  * The index is a throwaway one read from `base` itself, never a copy of the user's: git
@@ -106,22 +133,30 @@ export function createLocalSource({ cwd, target }: LocalSourceOptions): LocalSou
       : worktreeDiff(await root, resolved.base)
   }
 
-  async function resolvedDiff(): Promise<{ repo: string, rawDiff: string, resolved: Resolved }> {
+  async function resolvedDiff(): Promise<{ repo: string, rawDiff: string, resolved: Resolved, probe?: string }> {
     const repo = await root
     const resolved = await resolveTarget(repo, parsed, target)
-    return { repo, resolved, rawDiff: await diffText(resolved) }
+    const [rawDiff, probe] = await Promise.all([
+      diffText(resolved),
+      resolved.head ? Promise.resolve(undefined) : worktreeProbe(repo, resolved.base),
+    ])
+    return { repo, resolved, rawDiff, probe }
   }
 
   return {
     key: async () => serializeRef({ kind: 'local', repo: await root, target }),
     async fetch(): Promise<DiffsPayload> {
-      const { repo, resolved, rawDiff } = await resolvedDiff()
-      return composeLocalPayload(repo, target, { ...resolved, rawDiff })
+      const { repo, resolved, rawDiff, probe } = await resolvedDiff()
+      return composeLocalPayload(repo, target, { ...resolved, rawDiff, probe })
     },
     async fingerprint() {
-      const { resolved, rawDiff } = await resolvedDiff()
-      // A commit's sha is the probe; only the working tree needs its diff hashed.
-      return resolved.head ?? (await localDiffEnds(target, { base: resolved.base, rawDiff })).head.sha
+      // A commit or a range is named by its head commit alone - no diff needed. Only the
+      // working tree needs probing, and the probe never diffs either.
+      const repo = await root
+      if (parsed.kind !== 'worktree')
+        return revParse(repo, parsed.kind === 'commit' ? parsed.rev : parsed.head)
+      const head = (await tryGit(repo, ['rev-parse', '--verify', '-q', 'HEAD']))?.trim()
+      return `${WORKTREE_PREFIX}${await computeContentHash(await worktreeProbe(repo, head || await emptyTree(repo)))}`
     },
     async loadFile(path, sha) {
       const repo = await root

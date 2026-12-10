@@ -51,23 +51,44 @@ func (s *GitService) ResolveAndDiff(ctx context.Context, projectID, target strin
 	return ResolveDiffs(ctx, root, target)
 }
 
+// RepoRoot is the project's current worktree path: all a cache key needs, with no `git`
+// run at all. Resolving it through a diff would make every page load pay for one.
+func (s *GitService) RepoRoot(projectID string) (string, error) {
+	return s.root(projectID)
+}
+
 // Fingerprint is the cheap staleness probe the page compares with a cached diff's head:
-// the head commit, or for the working tree a hash of the base and the diff itself.
+// the head commit for a commit or a range (a `rev-parse`, never a diff), or for the
+// working tree a hash of WorktreeProbe - the same formula the payload's worktree sha
+// uses, so a cached diff and its probe agree by construction.
 func (s *GitService) Fingerprint(ctx context.Context, projectID, target string) (string, error) {
 	root, err := s.root(projectID)
 	if err != nil {
 		return "", err
 	}
-	diff, err := ResolveDiffs(ctx, root, target)
+	parsed, err := ParseTarget(target)
 	if err != nil {
 		return "", err
 	}
-	if diff.Head != "" {
-		return diff.Head, nil
+	switch parsed.Kind {
+	case TargetCommit:
+		return revParse(ctx, root, parsed.Rev)
+	case TargetRange:
+		return revParse(ctx, root, parsed.Head)
 	}
-	// The same formula as core's `localDiffEnds`: a new commit can leave the remaining
-	// working-tree diff text unchanged, so the base is part of the hash.
-	sum := sha256.Sum256([]byte(diff.Base + "\n" + diff.RawDiff))
+	base, ok := Try(ctx, root, "rev-parse", "--verify", "-q", "HEAD")
+	if !ok || strings.TrimSpace(base) == "" {
+		if base, err = emptyTree(ctx, root); err != nil {
+			return "", err
+		}
+	} else {
+		base = strings.TrimSpace(base)
+	}
+	probe, err := WorktreeProbe(ctx, root, base)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(probe))
 	return WorktreePrefix + hex.EncodeToString(sum[:]), nil
 }
 

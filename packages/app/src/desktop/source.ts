@@ -22,14 +22,15 @@ export function createDesktopSource(
     const diff = await bridge.git.resolveAndDiff(projectID, asked)
     if (!diff)
       throw new Error(`No such project: ${projectID}`)
-    const { repo, base, head, title, commits, rawDiff } = diff
-    return { repo, target: asked, resolved: { base, head: head || undefined, title, commits, rawDiff } }
+    const { repo, base, head, title, commits, rawDiff, probe } = diff
+    return { repo, target: asked, resolved: { base, head: head || undefined, title, commits, rawDiff, probe: probe || undefined } }
   }
 
   return {
     async key() {
-      const { repo, target: asked } = await resolved()
-      return serializeRef({ kind: 'local', repo, target: asked })
+      // A key names the repository and the target as written: no `git` has to run for
+      // that, and certainly not a whole diff.
+      return serializeRef({ kind: 'local', repo: await bridge.git.repoRoot(projectID), target: await target })
     },
     async fetch() {
       const { repo, target: asked, resolved: result } = await resolved()

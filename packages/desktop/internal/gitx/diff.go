@@ -34,6 +34,9 @@ type Diff struct {
 	Commits []Commit `json:"commits"`
 	// RawDiff is `git diff` output with DiffArgs pinned to it.
 	RawDiff string `json:"rawDiff"`
+	// Probe is the working tree's cheap identity (see WorktreeProbe); empty for a
+	// commit or a range, whose head sha names them.
+	Probe string `json:"probe"`
 }
 
 // TargetKind is what a target string means, decided the way core's `parseTarget` does.
@@ -157,6 +160,34 @@ func worktreeDiff(ctx context.Context, root, base string) (string, error) {
 	return Run(ctx, root, env, diffArgs(base, "--")...)
 }
 
+// WorktreeProbe is the working tree's cheap, content-sensitive identity: the base, then
+// every path `git status` names with its size and mtime appended. The real index's stat
+// cache makes the status read fast even on a huge checkout (unlike worktreeDiff's
+// throwaway index, which re-hashes every file), and the appended stats make a second edit
+// of the same file move the probe. A path that vanishes mid-read is recorded as `!`
+// rather than failing.
+//
+// The string is byte-for-byte what core's `worktreeProbe` builds in Node: the payload's
+// worktree sha and the fingerprint are one formula, whatever host runs `git`.
+func WorktreeProbe(ctx context.Context, root, base string) (string, error) {
+	out, err := Run(ctx, root, nil, "-c", "core.quotePath=false", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all")
+	if err != nil {
+		return "", err
+	}
+	parts := []string{base}
+	for _, entry := range strings.Split(out, "\x00") {
+		if entry == "" {
+			continue
+		}
+		if info, err := os.Lstat(filepath.Join(root, entry[3:])); err == nil {
+			parts = append(parts, fmt.Sprintf("%s|%d|%d", entry, info.Size(), info.ModTime().UnixNano()))
+		} else {
+			parts = append(parts, entry+"|!")
+		}
+	}
+	return strings.Join(parts, "\n"), nil
+}
+
 // ResolveDiffs runs a target the way core's `createLocalSource` does: resolve the ends,
 // then diff them. `Head` is "" for the working tree.
 func ResolveDiffs(ctx context.Context, root, target string) (*Diff, error) {
@@ -176,6 +207,9 @@ func ResolveDiffs(ctx context.Context, root, target string) (*Diff, error) {
 			}
 		}
 		diff.Title = "Working tree"
+		if diff.Probe, err = WorktreeProbe(ctx, root, diff.Base); err != nil {
+			return nil, err
+		}
 		if diff.RawDiff, err = worktreeDiff(ctx, root, diff.Base); err != nil {
 			return nil, err
 		}

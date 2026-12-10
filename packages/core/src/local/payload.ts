@@ -25,6 +25,13 @@ export interface LocalResolvedDiff {
   commits: Commit[]
   /** `git diff` output with the flags `source.ts` pins. */
   rawDiff: string
+  /**
+   * The working tree's cheap identity (see `worktreeProbe` in `source.ts`): the base plus
+   * `git status` with each named path's size and mtime. Hashing this names the working
+   * tree's side instead of hashing the whole diff, so a staleness check never runs one.
+   * Absent only from hosts older than this field, which fall back to hashing the diff.
+   */
+  probe?: string
 }
 
 /** How a diff's two sides are named in the payload and, for the head, in a fingerprint. */
@@ -64,7 +71,7 @@ export async function localDiffEnds(target: string, resolved: Omit<LocalResolved
   return {
     base: { sha: resolved.base, ref: parsed.kind === 'range' ? parsed.base : resolved.base.slice(0, 7) },
     head: {
-      sha: resolved.head ?? `${WORKTREE_PREFIX}${await computeContentHash(`${resolved.base}\n${resolved.rawDiff}`)}`,
+      sha: resolved.head ?? `${WORKTREE_PREFIX}${await computeContentHash(resolved.probe ?? `${resolved.base}\n${resolved.rawDiff}`)}`,
       ref: parsed.kind === 'range' ? parsed.head : parsed.kind === 'commit' ? parsed.rev : 'working tree',
     },
   }

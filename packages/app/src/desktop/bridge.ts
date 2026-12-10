@@ -21,6 +21,7 @@ export interface DesktopBridge {
   }
   git: {
     repoInfo: typeof GitService.repoInfo
+    repoRoot: typeof GitService.repoRoot
     resolveAndDiff: typeof GitService.resolveAndDiff
     fingerprint: typeof GitService.fingerprint
     loadFile: typeof GitService.loadFile
@@ -66,6 +67,7 @@ export const desktopBridge: DesktopBridge = {
   },
   git: {
     repoInfo: GitService.repoInfo,
+    repoRoot: GitService.repoRoot,
     resolveAndDiff: GitService.resolveAndDiff,
     fingerprint: GitService.fingerprint,
     loadFile: GitService.loadFile,

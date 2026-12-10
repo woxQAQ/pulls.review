@@ -88,6 +88,11 @@ export interface Diff {
   commits: Commit[];
   /** RawDiff is `git diff` output with DiffArgs pinned to it. */
   rawDiff: string;
+  /**
+   * Probe is the working tree's cheap identity (see WorktreeProbe); empty for a
+   * commit or a range, whose head sha names them.
+   */
+  probe: string;
 }
 
 /** DownloadProgress is one step of downloading an agent. */
@@ -334,7 +339,9 @@ export const ProjectService = {
 export const GitService = {
   /**
    * Fingerprint is the cheap staleness probe the page compares with a cached diff's head:
-   * the head commit, or for the working tree a hash of the base and the diff itself.
+   * the head commit for a commit or a range (a `rev-parse`, never a diff), or for the
+   * working tree a hash of WorktreeProbe - the same formula the payload's worktree sha
+   * uses, so a cached diff and its probe agree by construction.
    */
   fingerprint: bind<[string, string], string>("GitService.Fingerprint", (projectID: string, target: string) => [projectID, target]),
   /**
@@ -353,6 +360,11 @@ export const GitService = {
    * tags, recent commits, worktrees, uncommitted change count and GitHub remote.
    */
   repoInfo: bind<[string], RepoInfo | null>("GitService.RepoInfo", (projectID: string) => [projectID]),
+  /**
+   * RepoRoot is the project's current worktree path: all a cache key needs, with no `git`
+   * run at all. Resolving it through a diff would make every page load pay for one.
+   */
+  repoRoot: bind<[string], string>("GitService.RepoRoot", (projectID: string) => [projectID]),
   /**
    * ResolveAndDiff resolves a target in git revision syntax (`”` is the working tree) and
    * returns the raw diff plus its metadata. The page composes the payload from it, so the

@@ -2,6 +2,8 @@ package gitx_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -128,6 +130,18 @@ func TestFingerprint(t *testing.T) {
 	}
 	if !strings.HasPrefix(changed, gitx.WorktreePrefix) {
 		t.Fatalf("a working tree's side is named by %q, got %q", gitx.WorktreePrefix, changed)
+	}
+
+	// The fingerprint and the payload's worktree sha are one value: the frontend names a
+	// cached diff by hashing the probe ResolveDiffs returns, and the staleness check
+	// compares this fingerprint against that name.
+	diff, err := gitx.ResolveDiffs(ctx, dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(diff.Probe))
+	if want := gitx.WorktreePrefix + hex.EncodeToString(sum[:]); changed != want {
+		t.Fatalf("the fingerprint is the probe's hash: %q, want %q", changed, want)
 	}
 
 	head := testrepo.Run(t, dir, "rev-parse", "HEAD")
