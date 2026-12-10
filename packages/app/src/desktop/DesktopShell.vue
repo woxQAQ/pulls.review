@@ -58,8 +58,10 @@ async function forget(project: Project) {
 </script>
 
 <template>
-  <div class="h-screen flex bg-base color-base">
-    <aside class="bg-raised/40 w-64 flex shrink-0 flex-col border-r border-base">
+  <!-- The window scrolls, never an inner container: the diff page's virtualizer reads
+       `window.scrollY`, so an `overflow` wrapper here would freeze its render window. -->
+  <div class="min-h-screen flex bg-base color-base">
+    <aside class="bg-raised/40 sticky top-0 h-screen w-64 flex shrink-0 flex-col border-r border-base">
       <div class="flex items-center gap-2 px-3 py-3">
         <span class="text-sm font-medium">pulls.review</span>
         <span class="flex-1" />
@@ -139,7 +141,7 @@ async function forget(project: Project) {
       </nav>
     </aside>
 
-    <div class="min-w-0 flex-1 overflow-y-auto">
+    <div class="min-w-0 flex-1">
       <RouterView />
     </div>
   </div>
