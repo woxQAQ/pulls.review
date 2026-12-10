@@ -106,13 +106,26 @@ const reviewedCount = computed(() => {
 // regardless - attaching on `props.document` (the embed drawer's shadow root, where the
 // actual scrolling element is a descendant `overflow-auto` div) or the real `document`
 // (the main site and full-tab embed mode, where the page itself scrolls) both work the same way.
+// The work runs once per frame, not once per event: measuring every file marker is a
+// forced layout, and nested scrollers can fire several events within one.
 const scrollY = ref(0)
+let scrollFrame = 0
 useEventListener(() => props.windowScroll ? document : (props.document ?? document), 'scroll', (event) => {
-  const y = event.target instanceof Element ? event.target.scrollTop : window.scrollY
-  scrollY.value = y
-  updateVisibleGroups()
-  updateVisibleFiles()
+  if (scrollFrame)
+    return
+  const target = event.target
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = 0
+    const y = target instanceof Element ? target.scrollTop : window.scrollY
+    // The header only reads whether the page left the top; updating the ref on every
+    // frame would re-render it on every frame.
+    if (y > 20 !== scrollY.value > 20)
+      scrollY.value = y
+    updateVisibleGroups()
+    updateVisibleFiles()
+  })
 }, { capture: true })
+onBeforeUnmount(() => cancelAnimationFrame(scrollFrame))
 
 // The sticky bar's height drives every sticky offset below it: its real, measured height
 // is published as the `--diffs-header-height` CSS variable on the root (DiffGroup asides
