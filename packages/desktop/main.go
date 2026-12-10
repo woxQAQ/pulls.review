@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -215,6 +216,19 @@ func run(args []string) error {
 	acpService := acp.NewAcpService(&acp.Service{Store: agents, Locator: registry})
 
 	mygo.Bind(projects, git, storage, credentials, acpService)
+
+	// WebKitGTK's accelerated compositing needs GTK's own GL, which mygo's default GTK
+	// renderer choice (GSK_RENDERER=vulkan with GDK_DISABLE=gl) turns off: every page then
+	// draws on the CPU, and a long diff scrolls at less than half the frame rate (measured
+	// 30 vs 66 fps on an AMD/Wayland host). GTK's GL renderer keeps the chrome and the
+	// webview on the GPU. Set before the app reads the environment; the user's own choice
+	// always wins.
+	if runtime.GOOS == "linux" && os.Getenv("GSK_RENDERER") == "" && os.Getenv("GDK_DISABLE") == "" && os.Getenv("GDK_DEBUG") == "" {
+		os.Setenv("GSK_RENDERER", "gl")
+	}
+	// WebKitGTK draws with its DMA-BUF renderer where the host can; mygo's default is off.
+	// "auto" keeps the fallback for hosts the renderer breaks on (NVIDIA, VMs, containers).
+	mygo.App.SetDMABUFRenderer(mygo.DMABUFRendererAuto)
 
 	// A second launch hands its arguments to the first one and exits.
 	if !mygo.App.RequestSingleInstanceLock() {
