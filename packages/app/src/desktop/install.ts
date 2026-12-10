@@ -13,7 +13,7 @@ import { acpAgentsKey } from './acp-agents'
 import { acpAgents, acpModels, createAcpRunner, loadAcpAgents } from './acp-runner'
 import { desktopBridge, desktopEvents } from './bridge'
 import { cacheFor, GLOBAL_SCOPE } from './cache'
-import { activateProject, activeProjectID, loadProjects, loadRepoInfo } from './projects'
+import { activateProject, activeProjectID, loadProjects, refreshActiveProject } from './projects'
 import { createDesktopRpc } from './rpc'
 import { createDesktopCredentials } from './storage'
 
@@ -57,8 +57,8 @@ export async function installDesktop(app: App, router: Router, bridge: DesktopBr
     ]),
   })
 
-  await loadProjects(bridge)
-  await loadAcpAgents(bridge)
+  // The registry read and the agent list owe each other nothing; boot waits for both at once.
+  await Promise.all([loadProjects(bridge), loadAcpAgents(bridge)])
   subscribe(bridge, router)
 }
 
@@ -100,9 +100,11 @@ function createAcpAgents(bridge: DesktopBridge): AcpAgents {
  * silent re-analysis; a project the launch named is shown, at the target it asked for.
  */
 function subscribe(bridge: DesktopBridge, router: Router): void {
-  desktopEvents.repoChanged.on(() => {
-    void loadProjects(bridge)
-    void loadRepoInfo(bridge)
+  desktopEvents.repoChanged.on(({ projectId }) => {
+    // The watcher only watches the project on screen; anything else is not ours to reload.
+    if (projectId && projectId !== activeProjectID.value)
+      return
+    refreshActiveProject(bridge)
   })
   desktopEvents.openProject.on(async ({ projectId, target }) => {
     await loadProjects(bridge)

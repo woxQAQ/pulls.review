@@ -235,10 +235,18 @@ func (s *ProjectService) List(ctx context.Context) (*State, error) {
 		}
 		return sorted[i].UsedAt > sorted[j].UsedAt
 	})
-	projects := make([]Project, 0, len(sorted))
-	for _, entry := range sorted {
-		projects = append(projects, describe(ctx, entry))
+	// Describing a project is a dozen `git` runs; the projects owe each other nothing, so
+	// they are described together rather than one registry-length queue of processes.
+	projects := make([]Project, len(sorted))
+	var wg sync.WaitGroup
+	for index, entry := range sorted {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			projects[index] = describe(ctx, entry)
+		}()
 	}
+	wg.Wait()
 	return &State{Active: active, Projects: projects}, nil
 }
 

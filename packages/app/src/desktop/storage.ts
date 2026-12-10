@@ -38,9 +38,16 @@ export function createDesktopDriver(bridge: DesktopBridge, scope: string): Drive
  * and Settings' token field only applies when the backend found none.
  */
 export function createDesktopCredentials(bridge: DesktopBridge): Credentials {
+  // Read once per page lifetime, as the CLI's RPC credentials do: the token comes from
+  // the environment or a `gh` subprocess, and a GitHub page asks for it on every request.
+  let token: Promise<string | undefined> | undefined
   return {
     async githubToken() {
-      return (await bridge.credentials.githubToken()) ?? undefined
+      token ??= bridge.credentials.githubToken().then(value => value ?? undefined, (error) => {
+        token = undefined
+        throw error
+      })
+      return await token
     },
   }
 }

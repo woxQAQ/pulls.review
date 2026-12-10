@@ -64,6 +64,40 @@ export async function loadRepoInfo(bridge: DesktopBridge): Promise<void> {
   }
 }
 
+/** A trailing debounce for file-watch bursts: one read per burst, not per event. */
+let refreshTimer: ReturnType<typeof setTimeout> | undefined
+
+/**
+ * The file watcher's "something changed" read. It refreshes only the active project -
+ * the watcher watches nothing else, so no other rail entry can have moved - and patches
+ * the rail from the same read, rather than re-describing every registered project per
+ * save (each describe is a dozen `git` runs, and editors save in bursts).
+ */
+export function refreshActiveProject(bridge: DesktopBridge): void {
+  clearTimeout(refreshTimer)
+  refreshTimer = setTimeout(() => {
+    refreshTimer = undefined
+    void loadRepoInfo(bridge).then(() => {
+      const current = info.value
+      if (!current)
+        return
+      state.value = {
+        ...state.value,
+        projects: state.value.projects.map(project => project.id === state.value.active
+          ? {
+              ...project,
+              currentBranch: current.currentBranch,
+              defaultBranch: current.defaultBranch,
+              dirtyFiles: current.dirtyFiles,
+              github: current.github,
+              worktrees: listOf(current.worktrees),
+            }
+          : project),
+      }
+    })
+  }, 250)
+}
+
 /** Adds (or switches to) a repository and makes it the one on screen. */
 export async function openRepository(bridge: DesktopBridge, path: string): Promise<Project | null> {
   const project = await bridge.projects.add(path)
