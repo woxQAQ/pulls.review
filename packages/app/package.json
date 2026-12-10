@@ -17,7 +17,9 @@
     "test": "vitest run",
     "storybook": "storybook dev -p 6006",
     "storybook:build": "storybook build",
-    "build:local": "vite build --config vite.config.local.ts"
+    "build:local": "vite build --config vite.config.local.ts",
+    "dev:desktop": "vite --config vite.config.desktop.ts",
+    "build:desktop": "vite build --config vite.config.desktop.ts"
   },
   "dependencies": {
     "@pulls.review/core": "workspace:^"
@@ -53,6 +55,7 @@
     "idb-keyval": "catalog:frontend",
     "jiti": "catalog:dev",
     "lightningcss": "catalog:build",
+    "mygo-runtime": "catalog:",
     "nostics": "catalog:frontend",
     "reka-ui": "catalog:frontend",
     "storybook": "catalog:storybook",

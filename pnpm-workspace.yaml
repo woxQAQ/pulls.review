@@ -38,6 +38,10 @@ allowBuilds:
   unrs-resolver: true
   vue-demi: true
 
+catalog:
+  mygo-cli: ^1.0.0-beta.10
+  mygo-runtime: 1.0.0-beta.10
+
 catalogs:
   agentic:
     '@antfu/skills': ^0.1.0

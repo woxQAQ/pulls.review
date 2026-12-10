@@ -402,7 +402,28 @@
       "agentDetecting": "Поиск CLI агентов…",
       "agentNone": "На этом компьютере не найдено CLI агентов.",
       "agentHint": "Установленный на этом компьютере агент для кода со своей учётной записью: {claude}, {codex}, {opencode} или {pi}. Он читает патч и репозиторий и ничего не записывает.",
-      "agentPick": "Выберите агента…"
+      "agentPick": "Выберите агента…",
+      "acpAgent": "Agent",
+      "acpHint": "Reviews run in this agent on your machine, over the Agent Client Protocol. It may read the diff and the repository and nothing else: the app has no way to let an agent write.",
+      "acpNone": "No coding agent found. Refresh the list, or add one below.",
+      "acpUnavailable": "Install an agent",
+      "acpInstallHint": "The app downloads the agent's build for this machine into its own cache.",
+      "acpInstalled": "Installed",
+      "acpDownloading": "Downloading",
+      "acpInstalling": "Installing the package",
+      "acpExtracting": "Unpacking",
+      "acpRefresh": "Refresh list",
+      "acpClearCache": "Delete downloads",
+      "acpSourcePath": "on PATH",
+      "acpSourceManaged": "downloaded",
+      "acpSourceInstallable": "available to download",
+      "acpSourceMissing": "not installed",
+      "acpSourceCustom": "custom command",
+      "acpCustom": "Add a command",
+      "acpCustomHint": "Any command that speaks the Agent Client Protocol over stdio.",
+      "acpCustomName": "Name",
+      "acpCustomArgs": "Arguments, one per line",
+      "acpNeedsDesktop": "Coding agents run through the desktop app; this build has no agent to run."
     },
     "models": {
       "placeholder": "id модели",
@@ -454,6 +475,39 @@
       "against": "относительно {base}",
       "current": "Текущая ветка",
       "github": "Или pull request, сравнение или коммит на GitHub"
+    }
+  },
+  "desktop": {
+    "rail": {
+      "loading": "Loading…",
+      "empty": "No repositories yet.",
+      "emptyHint": "Open a Git repository to review its branches, commits and uncommitted changes.",
+      "open": "Open repository…",
+      "pin": "Pin",
+      "unpin": "Unpin",
+      "remove": "Remove from list",
+      "detached": "detached",
+      "checkouts": "{n} checkouts",
+      "missing": "Not on disk"
+    },
+    "home": {
+      "loading": "Reading the repository…",
+      "failed": "Couldn't read this repository",
+      "workingTree": "Uncommitted changes",
+      "against": "against {base}",
+      "compare": "Compare",
+      "base": "Base",
+      "head": "Head",
+      "branches": "Branches",
+      "branchesEmpty": "No other branches",
+      "commits": "Recent commits",
+      "commitsEmpty": "No commits yet",
+      "checkouts": "Checkouts",
+      "github": "GitHub",
+      "pullRequests": "Pull requests",
+      "openOnGithub": "Open {repo} on GitHub",
+      "noGithub": "This repository has no GitHub remote, so there are no pull requests to show.",
+      "refresh": "Refresh"
     }
   }
 }

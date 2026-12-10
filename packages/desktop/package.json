@@ -1,0 +1,14 @@
+{
+  "name": "@pulls.review/desktop",
+  "type": "module",
+  "private": true,
+  "description": "pulls.review as a native desktop app: MyGo shell, Go backend, ACP agents.",
+  "scripts": {
+    "dev": "mygo dev",
+    "dist": "mygo build",
+    "generate": "mygo generate"
+  },
+  "devDependencies": {
+    "mygo-cli": "catalog:"
+  }
+}

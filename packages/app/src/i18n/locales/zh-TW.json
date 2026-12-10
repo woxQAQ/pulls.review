@@ -402,7 +402,28 @@
       "agentDetecting": "正在尋找代理 CLI…",
       "agentNone": "在此機器上找不到代理 CLI。",
       "agentHint": "安裝在此機器上並以自己的帳號登入的編碼代理：{claude}, {codex}, {opencode} 或 {pi}。它只讀取補丁和儲存庫，不會寫入。",
-      "agentPick": "選擇代理…"
+      "agentPick": "選擇代理…",
+      "acpAgent": "代理",
+      "acpHint": "分析在你的机器上通过 Agent Client Protocol 运行该代理：它只能读取 diff 和仓库，其余一律不行：应用没有任何让代理写入的途径。",
+      "acpNone": "没有找到可用的编码代理。刷新列表，或在下方添加一个。",
+      "acpUnavailable": "安装代理",
+      "acpInstallHint": "应用会下载该代理在当前平台上的构建，放进自己的缓存目录。",
+      "acpInstalled": "已安装",
+      "acpDownloading": "下載中",
+      "acpInstalling": "正在安裝套件",
+      "acpExtracting": "解包中",
+      "acpRefresh": "刷新列表",
+      "acpClearCache": "删除下载",
+      "acpSourcePath": "位于 PATH",
+      "acpSourceManaged": "已下载",
+      "acpSourceInstallable": "可下载",
+      "acpSourceMissing": "未安装",
+      "acpSourceCustom": "自定义命令",
+      "acpCustom": "添加命令",
+      "acpCustomHint": "任何通过 stdio 使用 Agent Client Protocol 的命令。",
+      "acpCustomName": "名称",
+      "acpCustomArgs": "参数，每行一个",
+      "acpNeedsDesktop": "编码代理只在桌面应用中运行；此构建没有可运行的代理。"
     },
     "models": {
       "placeholder": "模型 id",
@@ -454,6 +475,39 @@
       "against": "對比 {base}",
       "current": "目前分支",
       "github": "或開啟 GitHub 的 Pull Request、比較或提交"
+    }
+  },
+  "desktop": {
+    "rail": {
+      "loading": "载入中…",
+      "empty": "还没有仓库。",
+      "emptyHint": "打开一个 Git 仓库，审阅它的分支、提交和未提交的改动。",
+      "open": "打开仓库…",
+      "pin": "置顶",
+      "unpin": "取消置顶",
+      "remove": "从列表移除",
+      "detached": "游离 HEAD",
+      "checkouts": "{n} 个工作区",
+      "missing": "磁盘上不存在"
+    },
+    "home": {
+      "loading": "正在读取仓库…",
+      "failed": "无法读取该仓库",
+      "workingTree": "未提交的改动",
+      "against": "对比 {base}",
+      "compare": "对比",
+      "base": "起点",
+      "head": "终点",
+      "branches": "分支",
+      "branchesEmpty": "没有其他分支",
+      "commits": "最近提交",
+      "commitsEmpty": "还没有提交",
+      "checkouts": "工作区",
+      "github": "GitHub",
+      "pullRequests": "Pull requests",
+      "openOnGithub": "在 GitHub 上開啟 {repo}",
+      "noGithub": "该仓库没有指向 GitHub 的 remote，因此没有可展示的 pull request。",
+      "refresh": "刷新"
     }
   }
 }

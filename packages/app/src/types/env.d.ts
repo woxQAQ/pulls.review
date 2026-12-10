@@ -20,6 +20,14 @@ interface ImportMetaEnv {
    * local git diff. Same truthiness-only testing rule as `PR_LLM`.
    */
   readonly PR_LOCAL: boolean
+  /**
+   * Whether this is the desktop app's build (`vite.config.desktop.ts`), whose page loads from
+   * `mygo://localhost` and calls the Go backend's bound services (`plans/12-mygo-desktop-acp.md`):
+   * the cache, the GitHub token, `git` and the ACP agents all come from that backend, and the
+   * app starts on the project rail instead of the site's landing page. Same truthiness-only
+   * testing rule as `PR_LLM`.
+   */
+  readonly PR_DESKTOP: boolean
   /** Short git sha the embed bundle was built from; only defined by `vite.config.embed.ts`. */
   readonly PR_EMBED_SHA: string | undefined
 }

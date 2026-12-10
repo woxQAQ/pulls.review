@@ -7,9 +7,12 @@ import './styles'
 
 async function start() {
   const app = createApp(App).use(i18n)
-  // The flag is a compile-time literal: the site build never bundles the devframe client.
-  // Local routes are added before the router installs, so the first navigation sees them.
-  if (import.meta.env.PR_LOCAL)
+  // The flags are compile-time literals: the site build bundles neither client, and the
+  // desktop build bundles no devframe. Routes are added before the router installs, so the
+  // first navigation sees them.
+  if (import.meta.env.PR_DESKTOP)
+    await import('./desktop/install').then(({ installDesktop }) => installDesktop(app, router))
+  else if (import.meta.env.PR_LOCAL)
     await import('./local/install').then(({ installLocal }) => installLocal(app, router))
   else
     installAppContext(app)

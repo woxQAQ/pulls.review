@@ -9,6 +9,14 @@ packages/app/public/embed
 packages/app/public/pulls-review-github.user.js
 packages/app/public/diffs-github.user.js
 packages/app/src/embed/.generated
+# The desktop app: the frontend build `mygo build` embeds, and its packages.
+packages/app/dist-desktop
+packages/desktop/build
+packages/desktop/.mygo
 .agents/skills
 .fx/skills
 .goose/skills
+
+# nix build
+/result
+/result-*

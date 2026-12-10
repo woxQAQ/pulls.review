@@ -80,6 +80,19 @@ Set `PULLS_REVIEW_OPENAI_PROTOCOL=responses` when running the CLI directly to us
 | [`@pulls.review/core`](./packages/core)       | Fetching, parsing, grouping and summarizing diffs - runs in the browser and in Node. |
 | [`@pulls.review/actions`](./packages/actions) | The CLI the GitHub Action runs.                                                      |
 | [`pulls.review`](./packages/cli)              | The CLI for reviewing local Git changes in the browser.                              |
+| [`packages/desktop`](./packages/desktop)      | The desktop app: MyGo window, Go backend, local projects, agents over ACP.           |
+
+## Development
+
+```sh
+nix develop       # Go, Node, pnpm, bun, and on Linux the GTK 4 and WebKitGTK 6.0 the app loads
+pnpm install
+pnpm dev          # the site
+pnpm desktop:dev  # the desktop app
+pnpm test
+```
+
+Outside Nix the same tools come from `go.mod`, `package.json` and the platform itself; `packages/desktop/README.md` lists what the desktop side needs.
 
 ## Credits
 

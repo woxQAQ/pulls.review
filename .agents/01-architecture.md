@@ -41,6 +41,31 @@ A pnpm workspace of three packages (`plans/08-core-and-cli.md`):
   agent CLI on the machine (`claude`, `opencode`, `pi`, `codex`; `plans/11-local-agents.md`).
   It MUST NOT take over the Actions entry point, and the public site MUST NOT
   bundle the devframe client.
+- `packages/desktop` — the same app as a native desktop application
+  (`plans/12-mygo-desktop-acp.md`): a [MyGo](https://github.com/egoist/mygo) window
+  around the app's `PR_DESKTOP` build (`vite.config.desktop.ts`), with a Go backend
+  that owns what a browser cannot — the project registry, `git`, file watching,
+  the GitHub token, and coding agents over the Agent Client Protocol. Go MUST NOT
+  reimplement a domain rule: it answers questions (`resolve`,
+  `git diff` output, file contents) and streams protocol events, while the
+  payload composition (`core/local-payload`), grouping, prompts and validation
+  stay in TypeScript on the other side of the bound methods. The generated
+  client (`app/src/desktop/mygo.ts`) is the wire contract, written by
+  `mygo generate` from the Go structs; nothing hand-writes a shape it declares.
+  `packages/desktop/mygo.config.ts` is the one place the desktop build is
+  described (frontend commands, `frontendDist`, packaging). `flake.nix` is
+  where its toolchain is declared: `nix/dev-shell.nix` pins the Go line
+  `go.mod` asks for and, on Linux, puts GTK 4 and WebKitGTK 6.0 where the
+  `dlopen` in `mygo` finds them; `nix/desktop.nix` builds the backend alone, so
+  `nix build` answers whether the Go half still compiles without npm in the
+  way. `mygo` itself stays an npm binary, because that is the shape its
+  platform packages ship in.
+- Agents reach the desktop app one of three ways, all of them outside the user's
+  global state: a binary already on `PATH`, an archive the app downloads and
+  unpacks under its own cache, or an npm package it installs there with `bun` or
+  `npm`. Installing MUST NOT touch the user's global npm or system directories,
+  and MUST NOT be deferred to the first prompt: a `bunx`-style resolve per start
+  is a download in the middle of a turn, with nothing to show while it runs.
 
 ## Invariants
 
@@ -51,6 +76,13 @@ A pnpm workspace of three packages (`plans/08-core-and-cli.md`):
   user already signed into, run by the user's own `pulls.review` process. This rules out anything that needs a
   server to keep a secret. The site does everything in the browser; the CLI
   does the same work in the user's own CI with the user's own secrets.
+- The desktop app MUST stay local-only for the same reason: no account, no
+  telemetry endpoint, no remote proxy. Its credentials are the machine's own
+  (the environment, `gh`, an agent signed in with its own account) and every
+  agent it starts runs as a child process the user could have started. Its
+  read-only guarantee MUST hold at the protocol layer (see above), never by
+  trusting an agent's own flags: a sandbox the agent can talk its way out of is
+  not one.
 - The app MUST build as a static SPA and deploy as static files, on Vercel.
   `vercel.json` carries a catch-all rewrite to `/index.html` so the dynamic
   routes under `/gh/...` work on direct navigation/refresh, not
@@ -64,6 +96,41 @@ A pnpm workspace of three packages (`plans/08-core-and-cli.md`):
   reserved for higher-level integration tests (multiple modules wired
   together, e.g. provider + adapter + cache end-to-end), not a dumping
   ground for what should be co-located unit tests.
+
+## The desktop app: local first, GitHub derived (`plans/12-mygo-desktop-acp.md`)
+
+The desktop app is the CLI's review experience without a terminal, and it is
+project-first: the project rail lists the repositories the app remembers
+(`projects.json`, worktrees of one repository grouped into one project by its
+`git-common-dir`), the window restores the last one, and a first launch with
+none shows a single "open a repository" state. There is no landing page and no
+footer in this build: `PR_DESKTOP` leaves the site's routes out of the router
+entirely, so their chunks are never bundled.
+
+- **The registry is the app's**, not the page's: `ProjectService` is the only
+  writer, and the page reloads the list after every mutation rather than
+  patching its own copy.
+- **Local diffs reuse Plan 09's pages.** `installDesktop` provides a
+  `LocalRpc`-shaped adapter over the bound services (`app/src/desktop/rpc.ts`),
+  so `pages-local/diff.vue` and `core/local`'s stores run unchanged: `git` in
+  Go, parsing and caching in TypeScript. The cache is unstorage over
+  `StorageService`, scoped to the active project's `git-common-dir`, so every
+  worktree shares it and removing a checkout does not take the cache along.
+- **A GitHub PR is derived from a project's remote**, not a separate mode: the
+  backend reports the `owner/repo` a remote points at, and the rail's project
+  page links into the same `/gh/...` routes the site uses, with its token from
+  `GITHUB_TOKEN`, `GH_TOKEN` or `gh auth token`.
+- **Agents speak ACP, not one adapter per CLI.** One client replaces Plan 11's
+  `claude`/`codex`/`opencode`/`pi` adapters: the Go side starts the agent,
+  negotiates capabilities, streams `session/update` notifications, and enforces
+  **read-only at the protocol layer** — `fs/read_text_file` is answered only for
+  the review's patch and (for a local diff) paths inside the repository,
+  `fs/write_text_file` is always refused, a permission request is granted only
+  for read/search/fetch/think, terminals are not offered, and a GitHub review
+  with no checkout runs where no repository is readable. The page owns the
+  prompt, the JSON answer's validation and the one retry, through the same
+  `core/llm` contract the CLI's adapters use (`buildAgentSystemPrompt`,
+  `checkAnswer`), so a grouping does not depend on which transport produced it.
 
 ## Data flow: DiffSource -> Analyze adapter -> Cache -> View
 

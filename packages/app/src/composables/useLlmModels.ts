@@ -5,6 +5,7 @@ import { listModels } from '@pulls.review/core/llm'
 import { onScopeDispose, ref, watch } from 'vue'
 import { useLocalAgents } from '../analyze/local-agents'
 import { sha256Hex } from '../cache/token-hash'
+import { useAcpAgents } from '../desktop/acp-agents'
 import { t } from '../i18n'
 import { settings } from '../state/settings'
 
@@ -19,6 +20,9 @@ export function llmToken(llm: LlmSettings): string {
       return llm.openaiApiKey
     case 'local-agent':
       // Needs no key; its catalog comes from the `pulls.review` server (`useLocalAgents`).
+      return ''
+    case 'acp':
+      // Nor this one: the desktop app's ACP agents report their own models (`useAcpAgents`).
       return ''
   }
 }
@@ -76,14 +80,38 @@ export function useLlmModels(): UseLlmModelsReturn {
     return { models, loading, error }
 
   const localAgents = useLocalAgents()
+  const acpAgents = useAcpAgents()
 
-  // Stopping the scope stops the watcher, but not an async callback already
-  // suspended at an await - invalidate those instead of fetching/writing for
-  // a dead owner.
+  // Stopping the scope stops the watcher, but not an async callback already suspended at an
+  // await - invalidate those instead of fetching/writing for a dead owner.
   let requestId = 0
   onScopeDispose(() => {
     requestId++
   })
+
+  /**
+   * An ACP agent's own catalog, headed by "the agent's default": the same shape the CLI's
+   * agents produce, so the Settings model picker renders both identically.
+   */
+  async function acpModels(id: number): Promise<void> {
+    const agent = settings.value.llm.acpAgent
+    if (!agent || !acpAgents)
+      return
+    loading.value = true
+    try {
+      const list = await acpAgents.models(agent)
+      if (id === requestId)
+        models.value = [{ id: '', name: t('settings.models.agentDefault') }, ...list]
+    }
+    catch (err) {
+      if (id === requestId)
+        error.value = err instanceof Error ? err.message : String(err)
+    }
+    finally {
+      if (id === requestId)
+        loading.value = false
+    }
+  }
 
   /** A local agent's catalog came with the server's agent list, headed by the agent's own default. */
   const agentModels = () => {
@@ -91,12 +119,16 @@ export function useLlmModels(): UseLlmModelsReturn {
     return found ? [{ id: '', name: t('settings.models.agentDefault') }, ...found.models] : null
   }
 
-  watch(() => [settings.value.llm.provider, settings.value.llm.agent, llmCredentials(settings.value.llm), localAgents?.value] as const, async ([provider]) => {
+  watch(() => [settings.value.llm.provider, settings.value.llm.agent, settings.value.llm.acpAgent, llmCredentials(settings.value.llm), localAgents?.value, acpAgents?.agents.value] as const, async ([provider]) => {
     const id = ++requestId
     models.value = null
     error.value = undefined
     if (provider === 'local-agent') {
       models.value = agentModels()
+      return
+    }
+    if (provider === 'acp') {
+      await acpModels(id)
       return
     }
     if (!llmToken(settings.value.llm))

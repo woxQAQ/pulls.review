@@ -61,7 +61,9 @@ export function listModels(llm: LlmSettings): Promise<ModelOption[]> {
     case 'openai-compatible':
       return listOpenAiCompatibleModels(llm.openaiBaseUrl, llm.openaiApiKey)
     case 'local-agent':
-      // The agent's catalog comes from the `pulls.review` server, not from a key.
+    case 'acp':
+      // An agent's catalog comes from its own process (the `pulls.review` server, or the
+      // desktop app's ACP client), not from a key.
       return Promise.resolve([])
   }
 }

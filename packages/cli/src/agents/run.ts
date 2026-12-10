@@ -5,7 +5,7 @@ import type { AgentSessionRef, AnalyzeProgress, DiffsPayload } from '@pulls.revi
 import type { AgentCli, AgentCliEvent, AgentRunInput } from './types'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
-import { analysisJsonSchema, buildCliAgentSystemPrompt, renderFilesAsText } from '@pulls.review/core/llm'
+import { buildAgentSystemPrompt, parseJsonAnswer, renderFilesAsText, withoutJsonFence } from '@pulls.review/core/llm'
 import { AGENT_SESSION_LOST } from '@pulls.review/core/local-rpc'
 
 export interface AgentRunOptions {
@@ -29,8 +29,7 @@ export class AgentRunError extends Error {
 
 /** The system prompt an agent gets: the role, the patch's location, and the answer's shape. */
 export function systemPromptFor(diff: DiffsPayload, patchPath: string, extra = ''): string {
-  const base = buildCliAgentSystemPrompt({ patchPath, repository: diff.ref.kind === 'local' })
-  return `${base}${extra}\n\n<schema>\nThe grouping JSON must match this JSON Schema:\n${JSON.stringify(analysisJsonSchema())}\n</schema>`
+  return buildAgentSystemPrompt({ patchPath, repository: diff.ref.kind === 'local', extra })
 }
 
 /** The files an agent's tool call touches, for the "reading" progress line. */
@@ -116,23 +115,5 @@ export async function writePatch(patchDir: string, id: string, diff: DiffsPayloa
   return { patchPath, cleanup: () => rm(patchPath, { force: true }) }
 }
 
-const JSON_FENCE = /```(?:json)?\n([\s\S]*?)\n```/g
-
-/** The last fenced ```json block in an answer, parsed; else the whole text when it is JSON. */
-export function parseJsonAnswer(text: string | undefined): unknown {
-  if (!text)
-    return undefined
-  const candidate = [...text.matchAll(JSON_FENCE)].at(-1)?.[1] ?? text
-  try {
-    return JSON.parse(candidate)
-  }
-  catch {
-    return undefined
-  }
-}
-
-/** The reply without the fenced grouping it carried - the browser path shows a tool call there, not JSON. */
-export function withoutJsonFence(text: string): string {
-  const last = [...text.matchAll(JSON_FENCE)].at(-1)
-  return last ? `${text.slice(0, last.index)}${text.slice(last.index + last[0].length)}`.trim() : text
-}
+// Re-exported so this package's adapters keep one import site for the answer contract.
+export { parseJsonAnswer, withoutJsonFence }

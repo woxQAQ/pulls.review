@@ -24,11 +24,15 @@ function customModel(id: string, api: Api, provider: string, baseUrl: string): M
 /**
  * Resolves the model to call: only the explicitly selected provider is used,
  * even when several tokens are configured. `undefined` means the selected
- * provider has no token - or is a local agent, which is never called directly.
+ * provider has no token - or runs out of process (`local-agent`, `acp`), so it is
+ * never called directly.
  */
 export function resolveModel(llm: LlmSettings): ResolvedModel | undefined {
   switch (llm.provider) {
+    // Never called from here: the devframe CLI runs the agent (`local-agent`), and the
+    // desktop app's Go backend speaks ACP to it (`acp`).
     case 'local-agent':
+    case 'acp':
       return undefined
 
     case 'gateway':

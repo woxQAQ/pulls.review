@@ -1,4 +1,4 @@
-export const LLM_PROVIDERS = ['gateway', 'anthropic', 'openai-compatible', 'local-agent'] as const
+export const LLM_PROVIDERS = ['gateway', 'anthropic', 'openai-compatible', 'local-agent', 'acp'] as const
 export type LlmProvider = typeof LLM_PROVIDERS[number]
 
 export function isLlmProvider(value: string): value is LlmProvider {
@@ -6,7 +6,7 @@ export function isLlmProvider(value: string): value is LlmProvider {
 }
 
 /** The providers called with a key, from the browser or CI. */
-export type KeyedLlmProvider = Exclude<LlmProvider, 'local-agent'>
+export type KeyedLlmProvider = Exclude<LlmProvider, 'local-agent' | 'acp'>
 
 export type OpenAiProtocol = 'chat-completions' | 'responses'
 
@@ -22,7 +22,9 @@ export function isLocalAgentName(value: string): value is LocalAgentName {
  * The `llm` analyze adapter's model access. `provider` picks which credentials
  * and model to use - only the selected provider is ever called, even when
  * several tokens are configured. `local-agent` needs no key: the `pulls.review`
- * server runs the chosen agent CLI, signed in on its own.
+ * server runs the chosen agent CLI, signed in on its own. `acp` needs none
+ * either: the desktop app's Go backend speaks the Agent Client Protocol to a
+ * coding agent on the machine (`plans/12-mygo-desktop-acp.md`).
  */
 export interface LlmSettings {
   provider: LlmProvider
@@ -39,6 +41,14 @@ export interface LlmSettings {
   agent: LocalAgentName | ''
   /** `''` = the agent's own default model. */
   agentModel: string
+  /**
+   * The ACP agent the desktop app runs (`acp:<registry id>` or `custom:<id>`), which
+   * `plans/12-mygo-desktop-acp.md` adds beside the CLI's `local-agent`; `''` until picked.
+   * Nothing outside the desktop build reads it, and the CLI's own fields stay untouched.
+   */
+  acpAgent: string
+  /** `''` = the ACP agent's own default model. */
+  acpModel: string
 }
 
 export const defaultLlmSettings: LlmSettings = {
@@ -52,6 +62,8 @@ export const defaultLlmSettings: LlmSettings = {
   openaiModel: 'gpt-5.1',
   agent: '',
   agentModel: '',
+  acpAgent: '',
+  acpModel: '',
 }
 
 /** Picks the provider from whichever credential is set, by priority (gateway > anthropic > openai-compatible). */

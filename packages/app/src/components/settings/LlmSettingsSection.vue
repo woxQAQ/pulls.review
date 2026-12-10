@@ -44,6 +44,8 @@ const providerOptions = [
   { value: 'anthropic', label: 'Anthropic', icon: 'i-simple-icons-claude' },
   { value: 'openai-compatible', label: 'OpenAI-compatible', icon: 'i-simple-icons-openai' },
   { value: 'local-agent', label: 'Local agent', icon: 'i-ph:terminal-window-duotone' },
+  // The desktop app's provider (plans/12): it runs an agent here, over ACP.
+  ...(import.meta.env.PR_DESKTOP ? [{ value: 'acp', label: 'Coding agent', icon: 'i-ph:robot-duotone' }] : []),
 ]
 
 const openaiProtocolOptions = [
@@ -51,14 +53,16 @@ const openaiProtocolOptions = [
   { value: 'responses', label: 'Responses' },
 ]
 
-/** The key-based providers' form; `undefined` for the local agent, which has an agent and a model instead. */
-const config = computed(() => props.llmSettings.provider === 'local-agent' ? undefined : providerConfigs[props.llmSettings.provider])
+/** The key-based providers' form; `undefined` for the agents, which have an agent and a model instead. */
+const config = computed(() => props.llmSettings.provider === 'local-agent' || props.llmSettings.provider === 'acp' ? undefined : providerConfigs[props.llmSettings.provider])
 const token = computed(() => config.value ? props.llmSettings[config.value.tokenKey] : '')
 const isOpenAi = computed(() => props.llmSettings.provider === 'openai-compatible')
 
 // The "Local agent" provider's form exists only in the `pulls.review` CLI's build; the site
 // and the embed show the provider with a note instead, and never bundle the form.
 const LocalAgentSettings = import.meta.env.PR_LOCAL ? defineAsyncComponent(() => import('./LocalAgentSettings.vue')) : undefined
+// Same rule for the desktop build's ACP agents (plans/12).
+const AcpAgentSettings = import.meta.env.PR_DESKTOP ? defineAsyncComponent(() => import('./AcpAgentSettings.vue')) : undefined
 
 function update(patch: Partial<LlmSettings>) {
   emit('update:llmSettings', { ...props.llmSettings, ...patch })
@@ -139,7 +143,23 @@ const model = computed({
         />
       </FormField>
 
-      <template v-if="!config">
+      <template v-if="!config && llmSettings.provider === 'acp'">
+        <AcpAgentSettings
+          v-if="AcpAgentSettings"
+          :llm-settings="llmSettings"
+          :models="models"
+          :models-loading="modelsLoading"
+          :models-error="modelsError"
+          @update:llm-settings="emit('update:llmSettings', $event)"
+        />
+        <FormField v-else :label="$t('settings.llm.agent')">
+          <p class="text-sm color-faint">
+            {{ $t('settings.llm.acpNeedsDesktop') }}
+          </p>
+        </FormField>
+      </template>
+
+      <template v-else-if="!config">
         <LocalAgentSettings
           v-if="LocalAgentSettings"
           :llm-settings="llmSettings"

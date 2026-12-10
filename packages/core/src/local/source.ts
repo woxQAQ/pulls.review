@@ -1,21 +1,16 @@
 import type { Commit, DiffsPayload } from '../types/diff'
 import type { DiffSource } from '../types/source'
 import type { LocalTarget } from './target'
-import { copyFile, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { devNull, tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
-import { computeContentHash, parsePatch } from '../patch-parser'
 import { serializeRef } from '../types/source'
 import { git, tryGit } from './git'
+import { composeLocalPayload, localDiffEnds, WORKTREE_PREFIX } from './payload'
 import { parseTarget } from './target'
 
 /** Pinned so `patch-parser` always reads the same shape: no colors, no external tools, plain prefixes, full blob shas. */
 const DIFF_ARGS = ['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', '--full-index', '-M']
-/** A file's patch past this is dropped to its counts; the full file can still be loaded. */
-const MAX_PATCH_BYTES = 512 * 1024
-/** The working tree has no sha; its side of a diff is named by a hash of the diff itself. */
-const WORKTREE_PREFIX = 'worktree:'
-
 interface Resolved {
   base: string
   /** `undefined` for the working tree. */
@@ -64,41 +59,30 @@ async function resolveTarget(root: string, target: LocalTarget, text: string): P
 }
 
 /**
- * The working tree against `base`, untracked files included: they are marked
- * intent-to-add in a throwaway copy of the index, so the user's own index is never touched.
+ * The working tree against `base`, untracked files included.
+ *
+ * The index is a throwaway one read from `base` itself, never a copy of the user's: git
+ * trusts a copied entry's stat cache, and a worktree file that shares the cached size and
+ * timestamps can then be reported as unchanged (the diff comes back empty). Reading the base
+ * commit leaves no stat data at all, so every path is compared by content. Untracked files
+ * are marked intent-to-add so they show up as additions; tracked ones are left alone, since
+ * `-N` on a modification would hide it instead.
  */
 async function worktreeDiff(root: string, base: string): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'pulls-review-'))
   try {
-    const index = join(dir, 'index')
-    const realIndex = resolve(root, (await git(root, ['rev-parse', '--git-path', 'index'])).trim())
-    await copyFile(realIndex, index).catch(() => {})
-    const env = { GIT_INDEX_FILE: index }
-    await git(root, ['add', '--intent-to-add', '--', '.'], { env })
+    const env = { GIT_INDEX_FILE: join(dir, 'index') }
+    await git(root, ['read-tree', base], { env })
+    const untracked = (await git(root, ['ls-files', '--others', '--exclude-standard', '-z'], { env }))
+      .split('\0')
+      .filter(Boolean)
+    if (untracked.length)
+      await git(root, ['add', '--intent-to-add', '--', ...untracked], { env })
     return await git(root, [...DIFF_ARGS, base, '--'], { env })
   }
   finally {
     await rm(dir, { recursive: true, force: true })
   }
-}
-
-/** Drops the hunks of every chunk past `MAX_PATCH_BYTES`, keeping its header and line counts. */
-function truncateLargeChunks(text: string): { text: string, truncated: Map<number, { additions: number, deletions: number }> } {
-  const truncated = new Map<number, { additions: number, deletions: number }>()
-  const chunks = text.split(/(?=^diff --git )/m).filter(chunk => chunk.trim())
-  const kept = chunks.map((chunk, index) => {
-    if (chunk.length <= MAX_PATCH_BYTES)
-      return chunk
-    const lines = chunk.split('\n')
-    const firstHunk = lines.findIndex(line => line.startsWith('@@ '))
-    const body = lines.slice(firstHunk)
-    truncated.set(index, {
-      additions: body.filter(line => line.startsWith('+')).length,
-      deletions: body.filter(line => line.startsWith('-')).length,
-    })
-    return `${lines.slice(0, firstHunk).join('\n')}\n`
-  })
-  return { text: kept.join(''), truncated }
 }
 
 export interface LocalSourceOptions {
@@ -122,36 +106,22 @@ export function createLocalSource({ cwd, target }: LocalSourceOptions): LocalSou
       : worktreeDiff(await root, resolved.base)
   }
 
-  async function headSha(resolved: Resolved, text: string): Promise<string> {
-    // The base is part of it: a new commit can leave the remaining diff text unchanged.
-    return resolved.head ?? `${WORKTREE_PREFIX}${await computeContentHash(`${resolved.base}\n${text}`)}`
+  async function resolvedDiff(): Promise<{ repo: string, rawDiff: string, resolved: Resolved }> {
+    const repo = await root
+    const resolved = await resolveTarget(repo, parsed, target)
+    return { repo, resolved, rawDiff: await diffText(resolved) }
   }
 
   return {
     key: async () => serializeRef({ kind: 'local', repo: await root, target }),
     async fetch(): Promise<DiffsPayload> {
-      const repo = await root
-      const resolved = await resolveTarget(repo, parsed, target)
-      const text = await diffText(resolved)
-      const { text: kept, truncated } = truncateLargeChunks(text)
-      const files = (await parsePatch(kept)).map((file, index) => {
-        const counts = truncated.get(index)
-        return counts ? { ...file, ...counts, truncated: true as const } : file
-      })
-      const head = await headSha(resolved, text)
-      return {
-        ref: { kind: 'local', repo, target },
-        title: resolved.title,
-        label: parsed.kind === 'commit' ? target : undefined,
-        base: { sha: resolved.base, ref: parsed.kind === 'range' ? parsed.base : resolved.base.slice(0, 7) },
-        head: { sha: head, ref: parsed.kind === 'range' ? parsed.head : parsed.kind === 'commit' ? parsed.rev : 'working tree' },
-        commits: resolved.commits,
-        files,
-      }
+      const { repo, resolved, rawDiff } = await resolvedDiff()
+      return composeLocalPayload(repo, target, { ...resolved, rawDiff })
     },
     async fingerprint() {
-      const resolved = await resolveTarget(await root, parsed, target)
-      return resolved.head ?? headSha(resolved, await diffText(resolved))
+      const { resolved, rawDiff } = await resolvedDiff()
+      // A commit's sha is the probe; only the working tree needs its diff hashed.
+      return resolved.head ?? (await localDiffEnds(target, { base: resolved.base, rawDiff })).head.sha
     },
     async loadFile(path, sha) {
       const repo = await root

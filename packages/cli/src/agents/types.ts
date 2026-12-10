@@ -1,5 +1,4 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { AssistantMessage, ToolCall, ToolResultMessage } from '@earendil-works/pi-ai'
 import type { LocalAgentName } from '@pulls.review/core/analyze'
 import type { ModelOption } from '@pulls.review/core/llm'
 
@@ -36,27 +35,6 @@ export interface AgentCli {
   run: (input: AgentRunInput) => AsyncIterable<AgentCliEvent>
 }
 
-const ZERO_USAGE: AssistantMessage['usage'] = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
-
-/** An agent's turn as the pi message the app's transcript and chat render. */
-export function assistantMessage(provider: string, model: string, content: AssistantMessage['content']): AssistantMessage {
-  return {
-    role: 'assistant',
-    content,
-    api: 'anthropic-messages',
-    provider,
-    model,
-    usage: ZERO_USAGE,
-    stopReason: content.some(part => part.type === 'toolCall') ? 'toolUse' : 'stop',
-    timestamp: Date.now(),
-  }
-}
-
-export function toolCall(id: string, name: string, args: unknown): ToolCall {
-  // The CLI's own tool arguments: JSON already, as they came off its stream.
-  return { type: 'toolCall', id, name, arguments: (args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as ToolCall['arguments'] }
-}
-
-export function toolResultMessage(toolCallId: string, toolName: string, text: string, isError = false): ToolResultMessage {
-  return { role: 'toolResult', toolCallId, toolName, content: [{ type: 'text', text }], isError, timestamp: Date.now() }
-}
+// `@pulls.review/core/llm` owns these: the ACP client in the desktop app builds the same
+// transcript from a different protocol (`plans/12-mygo-desktop-acp.md`).
+export { assistantMessage, toolCall, toolResultMessage } from '@pulls.review/core/llm'

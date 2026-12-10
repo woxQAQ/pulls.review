@@ -16,6 +16,9 @@
   "bugs": "https://github.com/antfu/pulls.review/issues",
   "scripts": {
     "build": "pnpm -r run build",
+    "desktop:dev": "pnpm -F @pulls.review/desktop run dev",
+    "desktop:build": "pnpm -F @pulls.review/desktop run dist",
+    "desktop:generate": "pnpm -F @pulls.review/desktop run generate",
     "dev": "pnpm -F @pulls.review/app run dev",
     "lint": "eslint .",
     "typecheck": "pnpm -r run typecheck",

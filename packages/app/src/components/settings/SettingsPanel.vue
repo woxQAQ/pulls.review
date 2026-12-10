@@ -37,7 +37,10 @@ const tab = defineModel<SettingsTab>('tab', { default: 'appearance' })
 const { t } = useI18n()
 
 /** The AI tab is "set up" with a key for the selected provider, or a local agent chosen. */
-const llmSetup = computed(() => resolveModel(props.llmSettings) !== undefined || (props.llmSettings.provider === 'local-agent' && !!props.llmSettings.agent))
+const llmSetup = computed(() =>
+  resolveModel(props.llmSettings) !== undefined
+  || (props.llmSettings.provider === 'local-agent' && !!props.llmSettings.agent)
+  || (props.llmSettings.provider === 'acp' && !!props.llmSettings.acpAgent))
 
 // Reka's own tabs rather than `LayoutTabs`: the GitHub and AI tabs carry a dot while unset.
 const tabs = computed(() => [

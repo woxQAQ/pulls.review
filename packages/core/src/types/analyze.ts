@@ -158,12 +158,19 @@ export const AnalyzeProgressSchema = v.variant('kind', [
 ])
 export type AnalyzeProgress = v.InferOutput<typeof AnalyzeProgressSchema>
 
-/** A conversation held by a local agent CLI on the user's machine (`plans/11-local-agents.md`), valid only there. */
+/**
+ * A conversation held by an agent on the user's machine, valid only there: a coding agent
+ * CLI the `pulls.review` server runs (`plans/11-local-agents.md`, `protocol: 'cli'`), or
+ * one the desktop app drives over ACP (`plans/12-mygo-desktop-acp.md`, `'acp'`).
+ */
 export const AgentSessionRefSchema = v.object({
+  /** The agent's id: a CLI name, an ACP registry id, or a custom agent's id. */
   agent: v.string(),
   id: v.string(),
   /** The model the agent reported, when it did. */
   model: v.optional(v.string()),
+  /** How to reach the conversation again; absent on sessions stored before ACP existed (CLI). */
+  protocol: v.optional(v.picklist(['cli', 'acp'])),
 })
 export type AgentSessionRef = v.InferOutput<typeof AgentSessionRefSchema>
 export interface AnalyzeOptions { onProgress?: (progress: AnalyzeProgress) => void, signal?: AbortSignal }

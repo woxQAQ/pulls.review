@@ -1,22 +1,11 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { Analysis } from '@pulls.review/core/llm'
-import type { DiffsPayload } from '@pulls.review/core/types'
 import type { AgentRunOptions } from './run'
 import { randomUUID } from 'node:crypto'
-import { AnalysisSchema, buildAnalysisPrompt, describeCoverageIssues, findCoverageIssues, toGroupedResult } from '@pulls.review/core/llm'
-import * as v from 'valibot'
+import { buildAnalysisPrompt, checkAnswer, toGroupedResult } from '@pulls.review/core/llm'
 import { AgentRunError, parseJsonAnswer, runTurn, systemPromptFor, writePatch } from './run'
 
-const RETRY_FIX = 'Fix these and answer again with the complete grouping as JSON.'
-
-/** The accepted grouping, or what to tell the agent to fix. */
-export function checkAnswer(diff: DiffsPayload, answer: unknown): { analysis: Analysis } | { fix: string } {
-  const parsed = v.safeParse(AnalysisSchema, answer)
-  if (!parsed.success)
-    return { fix: `The answer is not a valid grouping: ${v.summarize(parsed.issues)}\n${RETRY_FIX}` }
-  const fix = describeCoverageIssues(findCoverageIssues(diff, parsed.output), RETRY_FIX)
-  return fix ? { fix } : { analysis: parsed.output }
-}
+/** The accepted grouping, or what to tell the agent to fix (`@pulls.review/core/llm` owns the check). */
+export { checkAnswer }
 
 /**
  * Analyzes a diff through an agent CLI the way `runAgent` does through a model: the same

@@ -25,8 +25,9 @@ export function llmSettingsFromEnv(env: Env, flags: { provider?: string, model?:
     openaiApiKey: first(env.OPENAI_API_KEY),
   }
   const requested = first(flags.provider, env.PULLS_REVIEW_PROVIDER)
-  // A local agent is chosen in the `pulls.review` CLI's settings, never from the environment.
-  if (requested !== undefined && (!isLlmProvider(requested) || requested === 'local-agent'))
+  // An agent - a local CLI here, a local ACP agent in the desktop app - is chosen in
+  // Settings, never from the environment.
+  if (requested !== undefined && (!isLlmProvider(requested) || requested === 'local-agent' || requested === 'acp'))
     throw new Error(`Unknown provider "${requested}": expected gateway, anthropic or openai-compatible.`)
   const provider = requested ?? deriveProvider(conventional)
   const apiKey = first(env.PULLS_REVIEW_API_KEY)
