@@ -1,8 +1,9 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { LlmSession } from '@pulls.review/core/cache'
-import type { AgentRunOptions } from './run'
+import type { AgentRunOptions, TurnOutcome } from './run'
 import { randomUUID } from 'node:crypto'
-import { CLI_AGENT_CHAT_SECTION, toGroupedResult } from '@pulls.review/core/llm'
+import { buildChatResumePrompt, CLI_AGENT_CHAT_SECTION, toGroupedResult } from '@pulls.review/core/llm'
+import { AGENT_SESSION_LOST } from '@pulls.review/core/local-rpc'
 import { checkAnswer } from './analyze'
 import { AgentRunError, parseJsonAnswer, runTurn, systemPromptFor, withoutJsonFence, writePatch } from './run'
 import { toolResultMessage } from './types'
@@ -54,7 +55,19 @@ export async function runAgentChat({ cli, model, diff, locale, cwd, patchDir, em
       : [...session.messages, { role: 'user', content: text, timestamp: Date.now() }]
     emit({ kind: 'messages', messages: [...transcript] })
 
-    const outcome = await runTurn(cli, { cwd, system, prompt: message, model, resume: resume.id, sessionDir: patchDir }, transcript, { emit, signal, cwd, model, step: 1 })
+    const turn = { emit, signal, cwd, model, step: 1 }
+    let outcome: TurnOutcome
+    try {
+      outcome = await runTurn(cli, { cwd, system, prompt: message, model, resume: resume.id, sessionDir: patchDir }, transcript, turn)
+    }
+    catch (err) {
+      if (!(err instanceof AgentRunError && err.code === AGENT_SESSION_LOST))
+        throw err
+      // The CLI lost the conversation: one fresh session, seeded with it (Tier 2, `plans/14`).
+      // The seed stays out of the transcript, which keeps the reviewer's own question.
+      const seeded = `${buildChatResumePrompt(transcript)}\n\n${message}`
+      outcome = await runTurn(cli, { cwd, system, prompt: seeded, model, sessionDir: patchDir }, transcript, turn)
+    }
     const answer = parseJsonAnswer(outcome.final?.text)
     if (answer !== undefined) {
       stripGrouping(transcript)

@@ -11,6 +11,7 @@ import {
   buildAgentDeltaSystemPrompt,
   buildAgentSystemPrompt,
   buildAnalysisPrompt,
+  buildChatResumePrompt,
   buildDeltaPrompt,
   buildFallbackResumePrompt,
   buildSessionContinuePrompt,
@@ -26,6 +27,7 @@ import {
 import { Channel } from 'mygo-runtime'
 import { ref } from 'vue'
 import { settings } from '../state/settings'
+import { errorCode } from './bridge'
 import { activeProjectID, projects } from './projects'
 
 /**
@@ -105,6 +107,8 @@ interface TurnOptions {
   isChat?: boolean
   /** Prior transcript to extend when resuming or retrying within an analysis. */
   initialMessages?: AgentMessage[]
+  /** Extra context for a rebuilt session: prepended to the prompt, kept out of the transcript. */
+  promptContext?: string
   /** Starting step number so progress steps continue cleanly across retries and resumes. */
   baseStep?: number
   signal?: AbortSignal
@@ -315,14 +319,52 @@ export async function acpModels(bridge: DesktopBridge, agent: string): Promise<A
 const live = new Map<string, OpenedSession>()
 
 function rulesForTurn(opened: OpenedSession, diff: DiffsPayload, options: TurnOptions): string {
-  if (options.isChat)
-    return CLI_AGENT_CHAT_SECTION
   const ctx = { patchPath: opened.patchPath, repository: diff.ref.kind === 'local' }
+  if (options.isChat) {
+    // A chat on a rebuilt session needs the review rules again: where the patch is and
+    // what shape an answer takes; a continued conversation already has them.
+    return options.session ? CLI_AGENT_CHAT_SECTION : `${buildAgentSystemPrompt(ctx)}\n\n${CLI_AGENT_CHAT_SECTION}`
+  }
   return options.delta ? buildAgentDeltaSystemPrompt(ctx) : buildAgentSystemPrompt(ctx)
 }
 
 function isSessionLostError(err: unknown): boolean {
-  return err instanceof Error && (err.name === 'agentSessionLost' || /no longer has this conversation|cannot reopen/i.test(err.message))
+  return err instanceof Error && (
+    err.name === 'agentSessionLost'
+    // The backend's coded errors reach the page as `[agent-session-lost] …` messages.
+    || errorCode(err) === 'agent-session-lost'
+    || /no longer has this conversation|cannot reopen/i.test(err.message)
+  )
+}
+
+/** Opens a session for the turn, mapping the backend's coded session-lost error to the diagnostic. */
+async function openForTurn(bridge: DesktopBridge, choice: Choice, diff: DiffsPayload, resumed: string | undefined): Promise<OpenedSession> {
+  let opened: OpenedSession | null = null
+  try {
+    opened = await bridge.acp.open({
+      agent: choice.agent,
+      model: choice.model ?? '',
+      // A GitHub diff names no project, so its agent runs where no repository is readable.
+      projectId: diff.ref.kind === 'local' ? projectForRepo(diff.ref.repo) : '',
+      // The backend writes this where its sandbox lets the agent read it.
+      patch: renderFilesAsText(diff.files),
+      sessionId: resumed ?? '',
+    })
+  }
+  catch (err) {
+    throw isSessionLostError(err) ? diagnostics.agentSessionLost() : err
+  }
+  if (!opened)
+    throw new Error('The agent session could not be opened.')
+  return opened
+}
+
+/** Ends a turn whose stream reported failure: checkpoint, evict a lost session, throw its error. */
+function failTurn(failure: { message: string, code?: string }, options: TurnOptions, turn: ReturnType<typeof createAcpTurn>, step: number, resumed: string | undefined): never {
+  if (failure.code === 'agent-session-lost' && resumed)
+    live.delete(resumed)
+  options.onCheckpoint?.({ step, messages: turn.all() })
+  throw failure.code === 'agent-session-lost' ? diagnostics.agentSessionLost() : new Error(failure.message)
 }
 
 /**
@@ -337,17 +379,7 @@ async function runTurn(
   options: TurnOptions,
 ): Promise<{ opened: OpenedSession, turn: ReturnType<typeof createAcpTurn>, answer: string, step: number }> {
   const resumed = options.session?.id
-  const opened = (resumed ? live.get(resumed) : undefined) ?? await bridge.acp.open({
-    agent: choice.agent,
-    model: choice.model ?? '',
-    // A GitHub diff names no project, so its agent runs where no repository is readable.
-    projectId: diff.ref.kind === 'local' ? projectForRepo(diff.ref.repo) : '',
-    // The backend writes this where its sandbox lets the agent read it.
-    patch: renderFilesAsText(diff.files),
-    sessionId: resumed ?? '',
-  })
-  if (!opened)
-    throw new Error('The agent session could not be opened.')
+  const opened = (resumed ? live.get(resumed) : undefined) ?? await openForTurn(bridge, choice, diff, resumed)
 
   // Register immediately so a mid-turn pause keeps the live session usable for resume.
   live.set(opened.sessionId, opened)
@@ -400,19 +432,23 @@ async function runTurn(
   try {
     // The prompt carries the rules: ACP has no system-prompt field, and a session that was
     // loaded rather than kept alive needs them again.
-    const result = await bridge.acp.prompt(opened.runId, `${rules}\n\n${message}`, events)
+    const promptText = options.promptContext ? `${rules}\n\n${options.promptContext}\n\n${message}` : `${rules}\n\n${message}`
+    const result = await bridge.acp.prompt(opened.runId, promptText, events)
     if (result.stopReason === 'error')
       failure = { message: result.error ?? 'The agent failed.', code: result.code }
     if (options.signal?.aborted) {
       options.onCheckpoint?.({ step, messages: turn.all() })
       throw new DOMException('Aborted', 'AbortError')
     }
-    if (failure) {
-      if (failure.code === 'agent-session-lost' && resumed)
-        live.delete(resumed)
-      options.onCheckpoint?.({ step, messages: turn.all() })
-      throw failure.code === 'agent-session-lost' ? diagnostics.agentSessionLost() : new Error(failure.message)
-    }
+    if (failure)
+      failTurn(failure, options, turn, step, resumed)
+  }
+  catch (err) {
+    // A rejected prompt is how the backend reports a session it reaped (no end event ever
+    // arrives); map it to the same diagnostic the stream path throws, so callers fall back.
+    if (isSessionLostError(err))
+      failTurn({ message: '', code: 'agent-session-lost' }, options, turn, step, resumed)
+    throw err
   }
   finally {
     options.signal?.removeEventListener('abort', onAbort)
@@ -546,6 +582,33 @@ export function createAcpRunner(bridge: DesktopBridge, fallback: LlmRunner): Llm
     return { result, transcript: retry.turn.all(), agent: sessionRef(retry.opened) }
   }
 
+  /** One chat turn, recovering a lost session: reload the conversation, else re-seed a fresh one. */
+  async function chatTurn(
+    choice: Choice,
+    diff: DiffsPayload,
+    message: string,
+    resume: AgentSessionRef,
+    shared: TurnOptions,
+  ): Promise<Awaited<ReturnType<typeof runTurn>>> {
+    try {
+      return await runTurn(bridge, choice, diff, message, { ...shared, session: resume })
+    }
+    catch (err) {
+      if (!isSessionLostError(err))
+        throw err
+    }
+    try {
+      // Tier 1: the live process is gone, but the agent may still reload the conversation.
+      return await runTurn(bridge, choice, diff, message, { ...shared, session: resume })
+    }
+    catch (err) {
+      if (!isSessionLostError(err))
+        throw err
+    }
+    // Tier 2: a fresh session, seeded with the conversation so far (off the transcript).
+    return runTurn(bridge, choice, diff, message, { ...shared, promptContext: buildChatResumePrompt(shared.initialMessages ?? []) })
+  }
+
   async function chat(input: LlmChatInput): Promise<AgentMessage[]> {
     const choice = chosen()
     if (!choice)
@@ -558,17 +621,17 @@ export function createAcpRunner(bridge: DesktopBridge, fallback: LlmRunner): Llm
     if (!message)
       throw new Error('Nothing to send.')
 
-    const transcript: AgentMessage[] = text === undefined
-      ? [...session.messages]
-      : [...session.messages, { role: 'user', content: text, timestamp: Date.now() }]
-    onMessages(transcript)
+    // The turn echoes the question itself, so its transcript starts before it; a retry
+    // (no `text`) re-sends the transcript's last question rather than doubling it. The full
+    // history goes along either way, so the session survives the chat intact.
+    const prior = text === undefined
+      ? session.messages.slice(0, session.messages.findLastIndex(entry => entry.role === 'user'))
+      : session.messages
+    onMessages([...prior, { role: 'user', content: message, timestamp: Date.now() }])
 
-    const run = await runTurn(bridge, { agent: resume.agent, model: resume.model }, diff, message, {
-      session: resume,
-      isChat: true,
-      signal,
-      onMessages,
-    })
+    const sessionChoice = { agent: resume.agent, model: resume.model }
+    const shared: TurnOptions = { isChat: true, signal, onMessages, initialMessages: prior }
+    const run = await chatTurn(sessionChoice, diff, message, resume, shared)
     // A fenced grouping is the chat's `update_grouping`: validated before it is applied.
     const parsed = parseJsonAnswer(run.answer)
     if (parsed !== undefined) {

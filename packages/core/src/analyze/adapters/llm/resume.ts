@@ -237,6 +237,42 @@ export function buildFallbackResumePrompt(
   return `${options.basePrompt}\n\n${summaryParts.join('\n\n')}`
 }
 
+/** The visible text of a user or assistant message, tool calls and thinking aside. */
+function plainText(message: AgentMessage): string {
+  if (typeof message.content === 'string')
+    return message.content.trim()
+  if (!Array.isArray(message.content))
+    return ''
+  return message.content
+    .map(part => part.type === 'text' ? part.text : '')
+    .join('\n')
+    .trim()
+}
+
+/**
+ * Cold fallback when a chat's agent session is lost (Tier 2): seeds a fresh session with
+ * the conversation so far, so the reviewer keeps asking about the diff without re-analyzing.
+ * The question itself is appended by the caller; this carries context only.
+ */
+export function buildChatResumePrompt(messages: AgentMessage[]): string {
+  const exchanges: string[] = []
+  for (const message of messages) {
+    if (message.role !== 'user' && message.role !== 'assistant')
+      continue
+    const text = plainText(message)
+    if (text)
+      exchanges.push(`${message.role === 'user' ? 'Q' : 'A'}: ${text.length > 800 ? `${text.slice(0, 800)}…` : text}`)
+  }
+  const parts = [
+    '---CHAT RESUMED IN A FRESH SESSION---',
+    'The earlier session with the reviewer was lost. The patch under review is available as usual; re-read it when an answer needs it.',
+  ]
+  const recent = exchanges.slice(-8)
+  if (recent.length > 0)
+    parts.push(`The conversation so far:\n${recent.join('\n\n')}`)
+  return parts.join('\n\n')
+}
+
 /** Sums token/cost usage across assistant turns; returns `undefined` when nothing was reported. */
 export function sumTranscriptUsage(messages: AgentMessage[]): AnalysisUsage | undefined {
   let input = 0

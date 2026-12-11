@@ -31,6 +31,14 @@ export function installFakeAgents() {
       writeFileSync(join(dir, 'exit'), String(code))
       writeFileSync(join(dir, 'stderr'), stderr)
     },
+    /** Per-call exit codes and stderr, one per call; the last repeats (a lost session, then recovery). */
+    exitSequence(...outs: { code: number, stderr?: string }[]) {
+      writeFileSync(join(dir, 'exit'), outs.map(out => String(out.code)).join('\n'))
+      // A trailing empty stderr line is meaningful (later calls print nothing); the extra
+      // newline keeps it through the fake's own trailing-newline strip.
+      const stderr = outs.map(out => out.stderr ?? '').join('\n')
+      writeFileSync(join(dir, 'stderr'), outs.at(-1)?.stderr ? stderr : `${stderr}\n`)
+    },
     calls(): FakeCall[] {
       return JSON.parse(readFileSync(join(dir, 'calls.json'), 'utf8'))
     },

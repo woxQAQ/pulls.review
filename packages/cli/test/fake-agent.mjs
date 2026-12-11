@@ -1,6 +1,6 @@
 // Stands in for an agent CLI on PATH: records how it was called, replays a fixture stream, exits as told.
 // FAKE_AGENT_DIR holds `calls.json` (appended per call), `fixtures` (one path per line, one per call,
-// the last repeating), and optional `exit` (code) and `stderr` text.
+// the last repeating), and optional `exit` (codes) and `stderr` text, again one line per call.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -23,7 +23,18 @@ if (process.env.FAKE_AGENT_SLEEP)
   await new Promise(resolve => setTimeout(resolve, Number(process.env.FAKE_AGENT_SLEEP)))
 if (fixture)
   process.stdout.write(readFileSync(fixture, 'utf8'))
-if (existsSync(join(dir, 'stderr')))
-  process.stderr.write(readFileSync(join(dir, 'stderr'), 'utf8'))
-process.exitCode = existsSync(join(dir, 'exit')) ? Number(readFileSync(join(dir, 'exit'), 'utf8')) : 0
+// One trailing newline is a verbatim text's own, not another call's empty line.
+function lines(name) {
+  if (!existsSync(join(dir, name)))
+    return []
+  return readFileSync(join(dir, name), 'utf8').replace(/\n$/, '').split('\n')
+}
+function perCall(list) {
+  return list.length ? list[Math.min(calls.length - 1, list.length - 1)] : ''
+}
+const stderr = perCall(lines('stderr'))
+if (stderr)
+  process.stderr.write(stderr)
+const exit = perCall(lines('exit'))
+process.exitCode = exit ? Number(exit) : 0
 appendFileSync(callsFile, '')

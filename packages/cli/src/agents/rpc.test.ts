@@ -131,6 +131,35 @@ describe('agent RPC', () => {
     expect(stream(aborted.streamId).events.at(-1)).toEqual({ kind: 'end', stopReason: 'aborted' })
   })
 
+  it('re-seeds a fresh session when the chat’s conversation is gone', async () => {
+    fake.replay('pi-chat-answer.jsonl')
+    fake.exitSequence(
+      { code: 1, stderr: 'Error: session not found' },
+      { code: 0 },
+    )
+    const { channel, stream } = memoryChannel()
+    const functions = agentRpcFunctions({ cwd: dir, patchDir: join(dir, 'patches'), channel })
+    const session = {
+      messages: [
+        { role: 'user', content: 'analyze', timestamp: 0 },
+        { role: 'assistant', content: [{ type: 'text', text: 'Grouped.' }], timestamp: 1 },
+      ],
+      chatStartIndex: 2,
+      agent: { agent: 'pi', id: 'gone' },
+    }
+
+    const { streamId } = await call(functions, LOCAL_RPC.agentChat, { agent: 'pi', diff, locale: 'en', session, text: 'what does a.ts do?' }) as { streamId: string }
+    await stream(streamId).done
+
+    expect(stream(streamId).events.at(-1)).toMatchObject({ kind: 'end', stopReason: 'done' })
+    // The fallback runs without the resume flag, and its prompt carries the lost conversation.
+    const [first, retry] = fake.calls()
+    expect(first!.args).toContain('gone')
+    expect(retry!.args).not.toContain('gone')
+    expect(retry!.stdin).toContain('CHAT RESUMED IN A FRESH SESSION')
+    expect(retry!.stdin).toContain('what does a.ts do?')
+  })
+
   it('carries the lost-session code so the browser can offer re-analysis', async () => {
     fake.replay()
     fake.exitWith(1, 'Error: Session not found')
