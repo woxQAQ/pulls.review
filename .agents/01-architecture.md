@@ -257,15 +257,33 @@ analysis strategy later never touches the view layer:
     `docs/featureA`); `rule-based` groups MUST stay flat. Depth is capped at 2
     total — enforced structurally in the schema (child groups have no further
     `children`), not by convention.
+  - LLM-sourced groups MAY also split one file across groups when it mixes two
+    intents (`plans/13-hunk-level-grouping.md`): a leaf's optional `splits`
+    declares which hunks it owns (indices into `FileChange.hunks`, numbered
+    `[hunk N]` in the diffs the model reads), and a split file's slices must
+    partition its hunks exactly — the coverage check rejects gaps and overlaps.
+    `filePaths` still lists every file a group holds any part of, so old
+    clients reading a shared result degrade to showing a split file whole in
+    each of its groups. The adapter stamps each split file's snapshot
+    (`splitFiles`: its `sha` and per-hunk content fingerprints,
+    `hunkFingerprint`) at analysis time; the model never computes hashes.
   - A `GroupedResult` references files by path and MAY predate the diff it is
     viewed with (new commits since an AI run, a shared result, a model that
-    omitted files). `resolveGroups` (`app/components/diff/group-utils.ts`)
-    reconciles the two at view time and MUST NOT silently drop anything: a
-    path still in the diff resolves to its `FileChange` (a renamed file is
-    found by its `previousPath` too), a path that left the diff is kept as
-    `missing` and rendered as removed, and files no group names are collected
-    into a trailing `Uncategorized` group. Adapters therefore don't need their
-    own catch-all group.
+    omitted files). `resolveGroups` (`app/components/diff/group-utils.ts`, on
+    core's `realignGroups`) reconciles the two at view time and MUST NOT
+    silently drop anything: a path still in the diff resolves to its
+    `FileChange` (a renamed file is found by its `previousPath` too), a path
+    that left the diff is kept as `missing` and rendered as removed, split
+    files realign hunk by hunk against their fingerprint snapshot, and files
+    or hunks no group covers are collected into a trailing `Uncategorized`
+    group. Adapters therefore don't need their own catch-all group. What the
+    result no longer covers is also reported as a structured `DirtySet`, which
+    drives the "update analysis" affordance: a user-triggered incremental
+    re-analysis (`LlmRunner.analyze` with `incremental.base`) that shows the
+    model the group skeleton plus only the dirty files/hunks, takes a delta
+    (`submit_delta` / a delta JSON answer) of assignments onto existing or new
+    groups, and merges it in code back into a full grouping that passes the
+    same coverage check.
 - **View components** (`app/components/`) MUST stay pure and data-driven: they
   receive a single `DiffsStore` (`app/stores/types.ts`) as a `store` prop,
   threaded explicitly down the tree (no provide/inject, no global singleton
@@ -374,13 +392,18 @@ flat key-value, so there's no native "object store" split):
   session — `resolveGroups` reconciles them against the new diff, so a paid
   analysis is never thrown away by new commits.
 - `review:*` — per-file "reviewed" marks, keyed by `review:{FileChange.sha}`,
-  not by path or PR. This is deliberate: if a PR gets new commits and a
+  not by path or PR, plus slice marks `review:hunk:{hunkHash}` for hunks of
+  files an analysis split (plans/13): keyed by content fingerprint, so a
+  reviewed hunk stays marked across commits that leave its content alone.
+  This is deliberate: if a PR gets new commits and a
   file's `sha` is unchanged, its reviewed mark MUST survive; only files whose
   `sha` changed lose their mark. Pruned opportunistically whenever the diff cache
-  evicts, by walking the remaining entries' shas. Which of those files *had*
+  evicts, by walking the remaining entries' shas (and their hunks'
+  fingerprints and analyses' snapshots for slice marks). Which of those files *had*
   been reviewed is remembered on the cached diff as `changedSinceReviewed`
   (paths): `putDiff` flags every path whose outgoing `sha` carried a mark and
-  whose incoming `sha` differs, and the flag survives further commits until
+  whose incoming `sha` differs — or whose marked hunks no longer exist in the
+  new version — and the flag survives further commits until
   the user marks the file again (`DiffsStore.setReviewed`), which is how the
   view shows "reviewed, but changed since" instead of plain "unreviewed".
 - `file-content:*` — a file's full raw content at a specific ref, fetched

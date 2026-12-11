@@ -1,5 +1,5 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { CommentThread, DirtySet, DiffsPayload, GroupedResult, GroupSource, PendingReview, ReviewDraftTarget, ReviewSummary, ReviewVerdict } from '@pulls.review/core/types'
+import type { CommentThread, DiffsPayload, DirtySet, GroupedResult, GroupSource, PendingReview, ReviewDraftTarget, ReviewSummary, ReviewVerdict } from '@pulls.review/core/types'
 import type { ResolvedSlice } from '../components/diff/group-utils'
 import type { DiffsStore, DiffsStoreReviews, DiffsStoreShared, LlmProgress, SharedAnalysisCandidate } from './types'
 import { computed, reactive, ref, shallowRef } from 'vue'
@@ -259,6 +259,8 @@ export function createMockDiffsStore(input: {
     analyzeMode.value = 'llm'
   }
 
+  const update = reanalyze
+
   function abort() {
     isAnalyzing.value = false
     llmProgress.value = undefined
@@ -293,6 +295,7 @@ export function createMockDiffsStore(input: {
           transcript: llmTranscript,
           error: llmError,
           reanalyze,
+          update,
           abort,
           chat,
         })

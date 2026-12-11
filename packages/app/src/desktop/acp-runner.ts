@@ -7,9 +7,12 @@ import type { AgentInfo, AgentModel, OpenedSession, StreamEvent, StreamUpdate } 
 import { diagnostics } from '@pulls.review/core/diagnostics'
 import {
   assistantMessage,
+  buildAgentDeltaSystemPrompt,
   buildAgentSystemPrompt,
   buildAnalysisPrompt,
+  buildDeltaPrompt,
   checkAnswer,
+  checkDeltaAnswer,
   CLI_AGENT_CHAT_SECTION,
   parseJsonAnswer,
   renderFilesAsText,
@@ -52,6 +55,8 @@ function sessionRef(opened: OpenedSession): AgentSessionRef {
 interface TurnOptions {
   /** Continue this conversation instead of starting one. */
   session?: AgentSessionRef
+  /** Set for an incremental re-analysis: the fresh session gets the delta rules and prompt. */
+  delta?: GroupedResult
   signal?: AbortSignal
   onProgress?: (progress: AnalyzeProgress) => void
   onMessages?: (messages: AgentMessage[]) => void
@@ -171,10 +176,15 @@ async function runTurn(
   const turn = createTurn(messages => options.onMessages?.(messages))
   const rules = resumed
     ? CLI_AGENT_CHAT_SECTION
-    : buildAgentSystemPrompt({
-        patchPath: opened.patchPath,
-        repository: diff.ref.kind === 'local',
-      })
+    : options.delta
+      ? buildAgentDeltaSystemPrompt({
+          patchPath: opened.patchPath,
+          repository: diff.ref.kind === 'local',
+        })
+      : buildAgentSystemPrompt({
+          patchPath: opened.patchPath,
+          repository: diff.ref.kind === 'local',
+        })
   if (!resumed)
     turn.push({ role: 'system', content: rules, timestamp: Date.now() })
   turn.push({ role: 'user', content: message, timestamp: Date.now() })
@@ -247,11 +257,15 @@ export function createAcpRunner(bridge: DesktopBridge, fallback: LlmRunner): Llm
     if (!choice)
       throw diagnostics.llmNotConfigured()
     const locale = settings.value.locale
-    const prompt = buildAnalysisPrompt(diff, locale)
-    const turn = { signal: options.signal, onProgress: options.onProgress, onMessages: options.onTranscript }
+    const base = options.incremental?.base
+    const prompt = base ? buildDeltaPrompt(diff, base, locale) : buildAnalysisPrompt(diff, locale)
+    const check = (answer: string | undefined) => base
+      ? checkDeltaAnswer(diff, base, parseJsonAnswer(answer))
+      : checkAnswer(diff, parseJsonAnswer(answer))
+    const turn = { signal: options.signal, onProgress: options.onProgress, onMessages: options.onTranscript, delta: base }
 
     const first = await runTurn(bridge, choice, diff, prompt, turn)
-    let answer = checkAnswer(diff, parseJsonAnswer(first.answer))
+    let answer = check(first.answer)
     if ('analysis' in answer) {
       options.onProgress?.({ step: 2, kind: 'organizing' })
       const result: GroupedResult = toGroupedResult(diff, answer.analysis, stamp(first.opened, choice), locale)
@@ -260,7 +274,7 @@ export function createAcpRunner(bridge: DesktopBridge, fallback: LlmRunner): Llm
 
     // One retry in the same conversation: the agent already has the patch read.
     const retry = await runTurn(bridge, choice, diff, answer.fix, { ...turn, session: sessionRef(first.opened) })
-    answer = checkAnswer(diff, parseJsonAnswer(retry.answer))
+    answer = check(retry.answer)
     if ('fix' in answer)
       throw new Error(answer.fix)
     options.onProgress?.({ step: 2, kind: 'organizing' })

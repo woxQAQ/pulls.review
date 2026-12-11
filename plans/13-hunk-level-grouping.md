@@ -1,5 +1,12 @@
 # Plan 13: Hunk-level grouping and incremental re-analysis
 
+Status: **built**. The pierre spike landed as a test in `file-diff-input.test.ts`:
+`processFile` with a subset of hunks plus full `oldFile`/`newFile` renders exactly the
+given hunks at their real line numbers with `isPartial` false, so highlighting and
+expansion keep working. One caveat it confirmed: expanding the collapsed gap between two
+hunks of a slice reads from the full contents, which include other slices' changes -
+acceptable, since expansion is an explicit per-click ask for surrounding lines.
+
 ## Scope
 
 Let the `llm` adapter split one file's hunks across different groups (a
@@ -52,7 +59,7 @@ incremental re-analysis, not with silent heuristics alone.
 | Schema | Keep `filePaths` complete on every group; add optional `splits` per leaf. Forward-compatible with old readers |
 | Hunk identity | Content hash of `hunk.patch`, stamped per split file at analysis time (`splitFiles`) |
 | Stale reconciliation | Match by file `sha` first, then by hunk hash; unmatched hunks fall to `Uncategorized`, never silently into a neighbor group |
-| Reviewed marks | Whole-file marks stay `review:{fileSha}`; slices mark per hunk hash, `review:{fileSha}:{hunkHash}` |
+| Reviewed marks | Whole-file marks stay `review:{fileSha}`; slices mark per hunk content fingerprint, `review:hunk:{hunkHash}` - keying on the file sha would orphan marks on every commit |
 | Incremental analysis | User-triggered, stateless delta prompt (not the chat transcript); merged in code and re-validated for full coverage |
 | Phasing | None: grouping, reconciliation fallback, `FileSlice`, and incremental re-analysis land together |
 

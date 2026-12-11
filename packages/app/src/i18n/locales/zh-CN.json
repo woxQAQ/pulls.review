@@ -110,6 +110,9 @@
     "loadFailed": "无法加载此 pull request",
     "somethingWrong": "出了点问题",
     "newCommits": "自缓存以来，此 pull request 有新的提交。",
+    "analysisDirty": "分析后有 {n} 处变更",
+    "updateAnalysis": "更新分析",
+    "reanalyzeFull": "全量重新分析",
     "autoRefreshNextTime": "下次自动刷新",
     "endOfDiff": "你已到达 diff 末尾。",
     "rules": "规则",
@@ -253,7 +256,9 @@
     "collapseTests": "折叠测试文件",
     "test": "测试文件",
     "noLongerInDiff": "已不在此 diff 中",
-    "removed": "已移除"
+    "removed": "已移除",
+    "hunkSlice": "{total} 个 hunk 中的 {count} 个",
+    "hunkSliceTitle": "分析将此文件拆分到了多个分组，此分组只显示这些 hunk"
   },
   "reviewProgress": {
     "title": "审阅进度",

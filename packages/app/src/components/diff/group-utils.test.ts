@@ -1,6 +1,6 @@
 import type { DiffGroup, FileChange, GroupedResult } from '@pulls.review/core/types'
-import { describe, expect, it } from 'vitest'
 import { hunkFingerprint } from '@pulls.review/core/types'
+import { describe, expect, it } from 'vitest'
 import { countGroupFiles, countGroupStats, fileIsCritical, groupIsCritical, resolveGroups } from './group-utils'
 
 function file(path: string, previousPath?: string): FileChange {

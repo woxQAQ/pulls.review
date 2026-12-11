@@ -110,6 +110,9 @@
     "loadFailed": "Pull request ini tidak dapat dimuat",
     "somethingWrong": "Terjadi kesalahan",
     "newCommits": "Pull request ini memiliki commit baru sejak disimpan di cache.",
+    "analysisDirty": "{n} perubahan sejak analisis ini",
+    "updateAnalysis": "Perbarui analisis",
+    "reanalyzeFull": "Analisis ulang penuh",
     "autoRefreshNextTime": "Muat ulang otomatis lain kali",
     "endOfDiff": "Anda telah mencapai akhir diff.",
     "rules": "Aturan",
@@ -253,7 +256,9 @@
     "collapseTests": "Tutup berkas pengujian",
     "test": "Berkas pengujian",
     "noLongerInDiff": "Tidak lagi ada di diff ini",
-    "removed": "dihapus"
+    "removed": "dihapus",
+    "hunkSlice": "{count} dari {total} hunk",
+    "hunkSliceTitle": "Analisis membagi file ini ke beberapa grup; grup ini hanya menampilkan hunk tersebut"
   },
   "reviewProgress": {
     "title": "Progres tinjauan",

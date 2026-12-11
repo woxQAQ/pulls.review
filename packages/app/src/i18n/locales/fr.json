@@ -110,6 +110,9 @@
     "loadFailed": "Impossible de charger cette pull request",
     "somethingWrong": "Une erreur est survenue",
     "newCommits": "Cette pull request a de nouveaux commits depuis sa mise en cache.",
+    "analysisDirty": "{n} modifications depuis cette analyse",
+    "updateAnalysis": "Mettre à jour l'analyse",
+    "reanalyzeFull": "Réanalyse complète",
     "autoRefreshNextTime": "Actualiser automatiquement la prochaine fois",
     "endOfDiff": "Vous avez atteint la fin du diff.",
     "rules": "Règles",
@@ -253,7 +256,9 @@
     "collapseTests": "Replier les fichiers de test",
     "test": "Fichier de test",
     "noLongerInDiff": "N'est plus dans ce diff",
-    "removed": "supprimé"
+    "removed": "supprimé",
+    "hunkSlice": "{count} hunks sur {total}",
+    "hunkSliceTitle": "L'analyse a réparti ce fichier entre plusieurs groupes ; ce groupe n'affiche que ces hunks"
   },
   "reviewProgress": {
     "title": "Avancement de la relecture",

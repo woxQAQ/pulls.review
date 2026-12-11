@@ -17,6 +17,8 @@ export interface LlmStoreOptions {
   session: Ref<LlmSession | undefined>
   /** PR cache key of the loaded diff; unset until the diff loads. */
   getCacheKey: () => string | undefined
+  /** The current AI result, when one exists - the base an incremental update folds into. */
+  getAiResult: () => GroupedResult | undefined
   /** Publishes a fresh AI result as `analyzedBy.llm`. */
   setResult: (result: GroupedResult) => void
   /** Switches the view onto the `llm` grouping once a run has finished. */
@@ -58,7 +60,7 @@ export function createLlmStore(opts: LlmStoreOptions): DiffsStoreLlm {
     onGroupingUpdate: setResult,
   })
 
-  async function reanalyze() {
+  async function run(opts2?: { incremental?: { base: GroupedResult } }) {
     const currentDiff = opts.diff.value
     if (!currentDiff)
       return
@@ -73,6 +75,7 @@ export function createLlmStore(opts: LlmStoreOptions): DiffsStoreLlm {
         onProgress: next => progress.value = { step: next.step, message: describeProgress(next) },
         onTranscript: next => transcript.value = next,
         signal: controller.signal,
+        incremental: opts2?.incremental,
       })
       if (controller.signal.aborted)
         return
@@ -92,6 +95,19 @@ export function createLlmStore(opts: LlmStoreOptions): DiffsStoreLlm {
     await opts.showLlmResult()
   }
 
+  async function reanalyze() {
+    await run()
+  }
+
+  /**
+   * Incremental re-analysis (`plans/13`): folds what the saved result no longer covers
+   * into it. Falls back to a full run when there is no `llm` result to build on.
+   */
+  async function update() {
+    const base = opts.getAiResult()
+    await run(base?.source === 'llm' ? { incremental: { base } } : undefined)
+  }
+
   function abort() {
     chat.stop()
     abortController?.abort()
@@ -104,6 +120,7 @@ export function createLlmStore(opts: LlmStoreOptions): DiffsStoreLlm {
     transcript,
     error,
     reanalyze,
+    update,
     chat: reactive(chat),
     abort,
   }) as DiffsStoreLlm

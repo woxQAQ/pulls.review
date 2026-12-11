@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { LOCAL_AGENT_NAMES } from '@pulls.review/core/analyze'
 import { AGENT_SESSION_LOST, LOCAL_RPC, LocalAgentInfoSchema } from '@pulls.review/core/local-rpc'
 import { LOCALES } from '@pulls.review/core/locales'
-import { AgentSessionRefSchema, DiffsPayloadSchema } from '@pulls.review/core/types'
+import { AgentSessionRefSchema, DiffsPayloadSchema, GroupedResultSchema } from '@pulls.review/core/types'
 import { defineRpcFunction } from 'devframe'
 import * as v from 'valibot'
 import { runAgentAnalysis } from './analyze'
@@ -35,7 +35,7 @@ export interface AgentRpcOptions {
 
 const agentName = v.picklist(LOCAL_AGENT_NAMES)
 const locale = v.picklist(LOCALES.map(entry => entry.code))
-const AnalyzeArgs = v.object({ agent: agentName, model: v.optional(v.string()), diff: DiffsPayloadSchema, locale })
+const AnalyzeArgs = v.object({ agent: agentName, model: v.optional(v.string()), diff: DiffsPayloadSchema, locale, base: v.optional(GroupedResultSchema) })
 const ChatArgs = v.object({
   ...AnalyzeArgs.entries,
   session: v.object({ messages: v.array(v.looseObject({ role: v.string() })), chatStartIndex: v.number(), agent: v.optional(AgentSessionRefSchema) }),

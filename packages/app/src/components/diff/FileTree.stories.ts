@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
+import type { ResolvedSlice } from './group-utils'
 import partiallyReviewed from '../../../test/fixtures/synthetic/partially-reviewed.json'
 import zeroFiles from '../../../test/fixtures/synthetic/zero-files.json'
-import type { ResolvedSlice } from './group-utils'
 import { createMockDiffsStore } from '../../stores/mock-diffs-store'
 import FileTree from './FileTree.vue'
 

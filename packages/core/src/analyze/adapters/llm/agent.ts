@@ -1,13 +1,15 @@
 import type { AgentContext, AgentEvent, AgentLoopConfig, AgentMessage } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai'
 import type { Locale } from '../../../locales'
-import type { AnalyzeOptions } from '../../../types/analyze'
+import type { AnalyzeOptions, GroupedResult } from '../../../types/analyze'
 import type { DiffsPayload } from '../../../types/diff'
 import type { ResolvedModel } from './model'
 import type { Analysis } from './schema'
+import type { AnalysisLedger } from './tools'
 import { runAgentLoop } from '@earendil-works/pi-agent-core'
 import { serializeRef } from '../../../types/source'
-import { AGENT_SYSTEM_PROMPT, buildAnalysisPrompt } from './prompt'
+import { createSubmitDeltaTool } from './delta'
+import { AGENT_SYSTEM_PROMPT, buildAnalysisPrompt, buildDeltaPrompt, DELTA_SYSTEM_PROMPT } from './prompt'
 import { createStreamFn } from './runtime'
 import { createLedger, createReadDiffsTool, createSubmitGroupingTool } from './tools'
 
@@ -29,18 +31,30 @@ function readPaths(args: unknown): string[] {
 export interface LlmAnalyzeOptions extends AnalyzeOptions {
   /** Called with the full transcript so far whenever a message starts, streams, or ends. */
   onTranscript?: (messages: AgentMessage[]) => void
+  /** Incremental re-analysis (plans/13): fold the dirty set into this saved result instead of starting over. */
+  incremental?: { base: GroupedResult }
 }
 
-export async function runAgent(diff: DiffsPayload, resolved: ResolvedModel, locale: Locale, options?: LlmAnalyzeOptions): Promise<{ analysis: Analysis, transcript: AgentMessage[] }> {
-  const ledger = createLedger()
+interface AnalysisLoopInput {
+  systemPrompt: string
+  prompt: string
+  tools: AgentContext['tools']
+  ledger: AnalysisLedger
+  /** Tool that ends the run, for progress wording (`organizing`). */
+  submitTool: string
+}
+
+/** The shared agent loop: one system prompt, one user prompt, read/submit tools, budget steering. */
+async function runAnalysisLoop(diff: DiffsPayload, resolved: ResolvedModel, input: AnalysisLoopInput, options?: LlmAnalyzeOptions): Promise<{ analysis: Analysis, transcript: AgentMessage[] }> {
+  const { ledger } = input
   let steered = false
   let nudged = false
 
   const context: AgentContext = {
-    messages: [{ role: 'system', content: AGENT_SYSTEM_PROMPT, timestamp: Date.now() }],
-    tools: [createReadDiffsTool(diff, ledger), createSubmitGroupingTool(diff, ledger)],
+    messages: [{ role: 'system', content: input.systemPrompt, timestamp: Date.now() }],
+    tools: input.tools,
   }
-  const prompt: AgentMessage = { role: 'user', content: buildAnalysisPrompt(diff, locale), timestamp: Date.now() }
+  const prompt: AgentMessage = { role: 'user', content: input.prompt, timestamp: Date.now() }
 
   const config: AgentLoopConfig = {
     model: resolved.model,
@@ -52,13 +66,13 @@ export async function runAgent(diff: DiffsPayload, resolved: ResolvedModel, loca
       if (steered || (ledger.charsRead <= READ_BUDGET_CHARS && ledger.turn < STEER_TURN))
         return []
       steered = true
-      return [{ role: 'user', content: 'Reading budget exhausted. Call submit_grouping now with what you have.', timestamp: Date.now() }]
+      return [{ role: 'user', content: `Reading budget exhausted. Call ${input.submitTool} now with what you have.`, timestamp: Date.now() }]
     },
     getFollowUpMessages: async () => {
       if (nudged || ledger.result !== undefined)
         return []
       nudged = true
-      return [{ role: 'user', content: 'Call submit_grouping now.', timestamp: Date.now() }]
+      return [{ role: 'user', content: `Call ${input.submitTool} now.`, timestamp: Date.now() }]
     },
     finishTurn: ({ message }) => {
       if (message.stopReason === 'error' || message.stopReason === 'aborted')
@@ -81,7 +95,7 @@ export async function runAgent(diff: DiffsPayload, resolved: ResolvedModel, loca
     else if (event.type === 'tool_execution_start') {
       if (event.toolName === 'read_diffs')
         options?.onProgress?.({ step: ledger.turn, kind: 'reading', paths: readPaths(event.args) })
-      else if (event.toolName === 'submit_grouping')
+      else if (event.toolName === input.submitTool)
         options?.onProgress?.({ step: ledger.turn, kind: 'organizing' })
     }
     else if (event.type === 'message_start') {
@@ -107,4 +121,27 @@ export async function runAgent(diff: DiffsPayload, resolved: ResolvedModel, loca
     throw new Error('Agent did not submit a grouping')
 
   return { analysis: ledger.result, transcript }
+}
+
+export async function runAgent(diff: DiffsPayload, resolved: ResolvedModel, locale: Locale, options?: LlmAnalyzeOptions): Promise<{ analysis: Analysis, transcript: AgentMessage[] }> {
+  const ledger = createLedger()
+  return runAnalysisLoop(diff, resolved, {
+    systemPrompt: AGENT_SYSTEM_PROMPT,
+    prompt: buildAnalysisPrompt(diff, locale),
+    tools: [createReadDiffsTool(diff, ledger), createSubmitGroupingTool(diff, ledger)],
+    ledger,
+    submitTool: 'submit_grouping',
+  }, options)
+}
+
+/** Incremental re-analysis: the group skeleton plus only what changed, answered as a delta. */
+export async function runDeltaAgent(diff: DiffsPayload, resolved: ResolvedModel, locale: Locale, base: GroupedResult, options?: LlmAnalyzeOptions): Promise<{ analysis: Analysis, transcript: AgentMessage[] }> {
+  const ledger = createLedger()
+  return runAnalysisLoop(diff, resolved, {
+    systemPrompt: DELTA_SYSTEM_PROMPT,
+    prompt: buildDeltaPrompt(diff, base, locale),
+    tools: [createReadDiffsTool(diff, ledger), createSubmitDeltaTool(diff, base, ledger)],
+    ledger,
+    submitTool: 'submit_delta',
+  }, options)
 }

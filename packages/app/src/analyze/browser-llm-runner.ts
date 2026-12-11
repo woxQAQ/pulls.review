@@ -51,8 +51,10 @@ export const browserLlmRunner: LlmRunner = {
     const resolved = resolveConfiguredModel()
     // Read once per run so a mid-run settings change can't split the prompt and the stamp.
     const locale = settings.value.locale
-    const { runLlmAnalysis } = await import('@pulls.review/core/llm')
-    return runLlmAnalysis(diff, resolved, locale, options)
+    const { runLlmAnalysis, runLlmDeltaAnalysis } = await import('@pulls.review/core/llm')
+    return options.incremental
+      ? runLlmDeltaAnalysis(diff, resolved, locale, options.incremental.base, options)
+      : runLlmAnalysis(diff, resolved, locale, options)
   },
   chat,
 }

@@ -4,8 +4,8 @@ import type { LlmSession, PrCacheEntry } from './schema'
 import { createStorage } from 'unstorage'
 import memoryDriver from 'unstorage/drivers/memory'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { computeEntrySizeBytes, createDiffCache } from './diff-cache'
 import { hunkFingerprint } from '../types/diff'
+import { computeEntrySizeBytes, createDiffCache } from './diff-cache'
 import { createReviewMarks } from './review-marks'
 
 let storage: Storage

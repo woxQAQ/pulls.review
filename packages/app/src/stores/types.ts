@@ -1,5 +1,5 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { CommentThread, DirtySet, DiffsPayload, FileChange, GroupedResult, GroupSource, PendingReview, ReviewDraftTarget, ReviewSummary, ReviewVerdict } from '@pulls.review/core/types'
+import type { CommentThread, DiffsPayload, DirtySet, FileChange, GroupedResult, GroupSource, PendingReview, ReviewDraftTarget, ReviewSummary, ReviewVerdict } from '@pulls.review/core/types'
 import type { ResolvedGroupWithChildren, ResolvedSlice } from '../components/diff/group-utils'
 
 /** A step of the running analysis, already worded in the UI language. */
@@ -24,6 +24,8 @@ export interface DiffsStoreLlm {
   readonly transcript: AgentMessage[]
   readonly error: Error | undefined
   reanalyze: () => Promise<void>
+  /** Incremental re-analysis of what the saved result no longer covers (plans/13). */
+  update: () => Promise<void>
   /** Stops the in-flight run (and any chat) - leaves `error` unset. */
   abort: () => void
   readonly chat: {

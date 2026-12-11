@@ -1,7 +1,7 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { AgentStreamEvent } from '@pulls.review/core/local-rpc'
 import type { Locale } from '@pulls.review/core/locales'
-import type { AgentSessionRef, AnalyzeProgress, DiffsPayload } from '@pulls.review/core/types'
+import type { AgentSessionRef, AnalyzeProgress, DiffsPayload, GroupedResult } from '@pulls.review/core/types'
 import type { AgentCli, AgentCliEvent, AgentRunInput } from './types'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
@@ -13,6 +13,8 @@ export interface AgentRunOptions {
   model?: string
   diff: DiffsPayload
   locale: Locale
+  /** Set for an incremental re-analysis: the saved grouping to fold the dirty set into. */
+  base?: GroupedResult
   /** The repository for a local diff - the agent may open its files - or a scratch dir for a GitHub one. */
   cwd: string
   /** Where the patch is written for the agent to read. */

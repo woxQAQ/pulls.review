@@ -110,6 +110,9 @@
     "loadFailed": "Не удалось загрузить этот pull request",
     "somethingWrong": "Что-то пошло не так",
     "newCommits": "В этом pull request появились новые коммиты с момента кэширования.",
+    "analysisDirty": "{n} изменений с момента этого анализа",
+    "updateAnalysis": "Обновить анализ",
+    "reanalyzeFull": "Полный повторный анализ",
     "autoRefreshNextTime": "В следующий раз обновлять автоматически",
     "endOfDiff": "Вы дошли до конца diff.",
     "rules": "Правила",
@@ -253,7 +256,9 @@
     "collapseTests": "Свернуть файлы тестов",
     "test": "Файл тестов",
     "noLongerInDiff": "Больше нет в этом diff",
-    "removed": "удалён"
+    "removed": "удалён",
+    "hunkSlice": "{count} из {total} ханков",
+    "hunkSliceTitle": "Анализ разделил этот файл между группами; в этой группе показаны только эти ханки"
   },
   "reviewProgress": {
     "title": "Ход проверки",

@@ -110,6 +110,9 @@
     "loadFailed": "이 pull request를 불러올 수 없습니다",
     "somethingWrong": "문제가 발생했습니다",
     "newCommits": "캐시 이후 이 pull request에 새 커밋이 있습니다.",
+    "analysisDirty": "이 분석 이후 변경 {n}건",
+    "updateAnalysis": "분석 업데이트",
+    "reanalyzeFull": "전체 재분석",
     "autoRefreshNextTime": "다음부터 자동 새로 고침",
     "endOfDiff": "diff의 끝에 도달했습니다.",
     "rules": "규칙",
@@ -253,7 +256,9 @@
     "collapseTests": "테스트 파일 접기",
     "test": "테스트 파일",
     "noLongerInDiff": "더 이상 이 diff에 없음",
-    "removed": "제거됨"
+    "removed": "제거됨",
+    "hunkSlice": "전체 {total}개 hunk 중 {count}개",
+    "hunkSliceTitle": "분석이 이 파일을 여러 그룹으로 나누었습니다. 이 그룹에는 해당 hunk만 표시됩니다"
   },
   "reviewProgress": {
     "title": "리뷰 진행 상황",

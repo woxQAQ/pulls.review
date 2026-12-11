@@ -1,4 +1,4 @@
-import type { DirtySet, DiffGroup, DiffGroupLeaf, SplitFileSnapshot } from '../types/analyze'
+import type { DiffGroup, DiffGroupLeaf, DirtySet, SplitFileSnapshot } from '../types/analyze'
 import type { FileChange } from '../types/diff'
 import { hunkFingerprints } from '../types/diff'
 
@@ -79,10 +79,66 @@ function matchHunks(storedIndices: number[], snapshot: SplitFileSnapshot, file: 
   return matched.sort((a, b) => a - b)
 }
 
-
 function leafAt(groups: DiffGroup[], at: [number] | [number, number]): DiffGroupLeaf {
   const [root, child] = at
   return child === undefined ? groups[root]! : groups[root]!.children![child]!
+}
+
+interface RealignContext {
+  result: RealignResult
+  realignedAt: (at: [number] | [number, number]) => RealignedLeaf
+  resolveFile: (path: string) => FileChange | undefined
+  claimed: Set<FileChange>
+  claimedHunks: Map<FileChange, Set<number>>
+}
+
+/** Resolves every occurrence of one path: missing, whole-file first-wins, or a valid split. */
+function assignPath(path: string, list: Occurrence[], splitFiles: Record<string, SplitFileSnapshot> | undefined, ctx: RealignContext): void {
+  const { result, realignedAt, resolveFile, claimed, claimedHunks } = ctx
+  const file = resolveFile(path)
+  if (!file) {
+    for (const { at } of list)
+      realignedAt(at).missing.push(path)
+    result.dirty.removedPaths.push(path)
+    return
+  }
+  const snapshot = splitFiles?.[path]
+  if (!validSplit(list, snapshot)) {
+    // Whole-file membership (or a malformed split): the first leaf keeps the file.
+    realignedAt(list[0]!.at).slices.push({ file })
+    claimed.add(file)
+    return
+  }
+
+  claimed.add(file)
+  const liveClaimed = new Set<number>()
+  for (const { at, hunks } of list) {
+    const matched = matchHunks(hunks!, snapshot!, file)
+    matched.forEach(index => liveClaimed.add(index))
+    if (matched.length > 0)
+      realignedAt(at).slices.push({ file, hunks: matched })
+  }
+  claimedHunks.set(file, liveClaimed)
+}
+
+/** Files and hunks no group covers: uncategorized slices plus the dirty entries for them. */
+function collectUncovered(files: FileChange[], ctx: RealignContext): void {
+  const { result, claimed, claimedHunks } = ctx
+  for (const file of files) {
+    if (!claimed.has(file)) {
+      result.uncategorized.push({ file })
+      result.dirty.newFiles.push(file.path)
+      continue
+    }
+    const liveClaimed = claimedHunks.get(file)
+    if (!liveClaimed)
+      continue
+    const unmatched = file.hunks.map((_, index) => index).filter(index => !liveClaimed.has(index))
+    if (unmatched.length > 0) {
+      result.uncategorized.push({ file, hunks: unmatched })
+      result.dirty.changedHunks.push({ path: file.path, hunks: unmatched })
+    }
+  }
 }
 
 /**
@@ -99,7 +155,6 @@ export function realignGroups(
 ): RealignResult {
   const byPath = new Map(files.map(file => [file.path, file]))
   const byPreviousPath = new Map(files.flatMap(file => file.previousPath ? [[file.previousPath, file] as const] : []))
-  const resolveFile = (path: string) => byPath.get(path) ?? byPreviousPath.get(path)
 
   // Index every occurrence of each path, roots and children alike.
   const occurrences = new Map<string, Occurrence[]>()
@@ -126,54 +181,17 @@ export function realignGroups(
     uncategorized: [],
     dirty: { newFiles: [], removedPaths: [], changedHunks: [] },
   }
-  const realignedAt = (at: [number] | [number, number]) =>
-    at.length === 1 ? result.groups[at[0]!]!.leaf : result.groups[at[0]!]!.children[at[1]!]!
-
-  const claimed = new Set<FileChange>()
-  const claimedHunks = new Map<FileChange, Set<number>>()
-
-  for (const [path, list] of occurrences) {
-    const file = resolveFile(path)
-    if (!file) {
-      for (const { at } of list)
-        realignedAt(at).missing.push(path)
-      result.dirty.removedPaths.push(path)
-      continue
-    }
-    const snapshot = splitFiles?.[path]
-    if (!validSplit(list, snapshot)) {
-      // Whole-file membership (or a malformed split): the first leaf keeps the file.
-      realignedAt(list[0]!.at).slices.push({ file })
-      claimed.add(file)
-      continue
-    }
-
-    claimed.add(file)
-    const liveClaimed = new Set<number>()
-    for (const { at, hunks } of list) {
-      const matched = matchHunks(hunks!, snapshot!, file)
-      matched.forEach(index => liveClaimed.add(index))
-      if (matched.length > 0)
-        realignedAt(at).slices.push({ file, hunks: matched })
-    }
-    claimedHunks.set(file, liveClaimed)
+  const ctx: RealignContext = {
+    result,
+    realignedAt: at => at.length === 1 ? result.groups[at[0]!]!.leaf : result.groups[at[0]!]!.children[at[1]!]!,
+    resolveFile: path => byPath.get(path) ?? byPreviousPath.get(path),
+    claimed: new Set(),
+    claimedHunks: new Map(),
   }
 
-  for (const file of files) {
-    if (!claimed.has(file)) {
-      result.uncategorized.push({ file })
-      result.dirty.newFiles.push(file.path)
-      continue
-    }
-    const liveClaimed = claimedHunks.get(file)
-    if (!liveClaimed)
-      continue
-    const unmatched = file.hunks.map((_, index) => index).filter(index => !liveClaimed.has(index))
-    if (unmatched.length > 0) {
-      result.uncategorized.push({ file, hunks: unmatched })
-      result.dirty.changedHunks.push({ path: file.path, hunks: unmatched })
-    }
-  }
+  for (const [path, list] of occurrences)
+    assignPath(path, list, splitFiles, ctx)
+  collectUncovered(files, ctx)
 
   return result
 }

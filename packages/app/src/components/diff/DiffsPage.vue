@@ -9,11 +9,11 @@ import FormCheckbox from '@antfu/design/components/Form/FormCheckbox.vue'
 import { Markdown } from '@comark/vue'
 import mermaid from '@comark/vue/plugins/mermaid'
 import { Virtualizer } from '@pierre/diffs'
+import { dirtySetSize } from '@pulls.review/core/types'
 import { useElementBounding, useElementSize, useEventListener } from '@vueuse/core'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, useId, useTemplateRef, watch } from 'vue'
 import { scrollToElement, scrollToFile } from '../../composables/scrollToFile'
 import { useDragResize } from '../../composables/useDragResize'
-import { fileIsReviewed } from './group-utils'
 import { autoRefresh } from '../../state/auto-refresh'
 import { CHAT_PANEL_DOCK_MIN_WIDTH } from '../../state/chat-panel'
 import { GROUP_SIDEBAR_MAX_RATIO, GROUP_SIDEBAR_MIN_WIDTH, groupSidebarWidth, isWide, showGroupSidebar } from '../../state/group-nav'
@@ -25,6 +25,7 @@ import DiffGroupSidebar from './DiffGroupSidebar.vue'
 import DiffsHeader from './DiffsHeader.vue'
 import { fileCollapseKey, groupCollapseKey } from './file-collapse'
 import FileTreeDrawer from './FileTreeDrawer.vue'
+import { fileIsReviewed } from './group-utils'
 import ReviewSummaries from './ReviewSummaries.vue'
 import SharedAnalysisBanner from './SharedAnalysisBanner.vue'
 
@@ -229,6 +230,27 @@ const styles = computed(() => {
   }
 })
 
+// The saved AI result no longer covers the live diff (plans/13): offer folding the
+// changes in incrementally, with a full re-analysis one click away. Large rewrites
+// steer to the full run - a delta against a mostly-moved grouping only drifts.
+const dirtyCount = computed(() => props.store ? dirtySetSize(props.store.dirty) : 0)
+const showUpdateAnalysis = computed(() => {
+  const store = props.store
+  return !!store?.llm?.isSetup
+    && !!store.aiResult
+    && !store.aiResult.sharedBy
+    && store.analyzeMode === 'llm'
+    && !store.llm.isAnalyzing
+    && dirtyCount.value > 0
+})
+const recommendFullReanalysis = computed(() => {
+  const store = props.store
+  const total = store?.diff?.files.length ?? 0
+  if (!store || total === 0)
+    return false
+  return (store.dirty.newFiles.length + store.dirty.changedHunks.length) / total > 0.4
+})
+
 // The stale banner only shows while auto-refresh is off, so the checkbox is a local
 // opt-in nudge (default checked) rather than a mirror of the persisted preference -
 // the click on Refresh is what commits that choice to `autoRefresh` for next time.
@@ -392,6 +414,18 @@ function refreshFromBanner() {
             </slot>
 
             <SharedAnalysisBanner v-if="store?.shared" :store="store" />
+
+            <div v-if="showUpdateAnalysis" class="mb-4 flex flex-wrap items-center justify-between gap-3 border border-blue:20 rounded-lg bg-blue:10 bg-raised px-3 py-2 text-sm text-blue-700 dark:text-blue-400">
+              <span>{{ $t('pr.analysisDirty', { n: dirtyCount }) }}</span>
+              <div class="flex items-center gap-2">
+                <ActionButton size="sm" :variant="recommendFullReanalysis ? undefined : 'primary'" @click="store?.llm?.update()">
+                  {{ $t('pr.updateAnalysis') }}
+                </ActionButton>
+                <ActionButton size="sm" :variant="recommendFullReanalysis ? 'primary' : undefined" @click="store?.llm?.reanalyze()">
+                  {{ $t('pr.reanalyzeFull') }}
+                </ActionButton>
+              </div>
+            </div>
 
             <ReviewSummaries v-if="store?.reviews" :summaries="store.reviews.summaries" />
 

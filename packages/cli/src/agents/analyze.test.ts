@@ -1,5 +1,5 @@
 import type { AgentStreamEvent } from '@pulls.review/core/local-rpc'
-import type { DiffsPayload } from '@pulls.review/core/types'
+import type { DiffsPayload, GroupedResult } from '@pulls.review/core/types'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -75,6 +75,26 @@ describe('codex', () => {
     expect(fake.calls()[1]!.args).toEqual(['exec', '--json', '--sandbox', 'read-only', '-c', 'approval_policy="never"', '--skip-git-repo-check', 'resume', 'sess-codex-1', '-'])
     expect(fake.calls()[1]!.stdin).toContain('Missing paths: b.test.ts')
     expect(result()?.groups[0]?.filePaths).toEqual(['a.ts', 'b.test.ts'])
+  })
+
+  it('runs an incremental re-analysis when given a base grouping', async () => {
+    fake.replay('codex-analysis-delta.jsonl')
+    const base: GroupedResult = {
+      source: 'llm',
+      generatedAt: 'earlier',
+      schemaVersion: 1,
+      overallSummary: 'Adds the thing.',
+      groups: [{ key: 'thing', label: 'Thing', category: 'core', summary: 'Implementation.', filePaths: ['a.ts'] }],
+    }
+    await runAgentAnalysis({ ...options(), cli: agents.codex, base })
+    const [call] = fake.calls()
+    // The delta prompt: skeleton plus only what changed, and the delta's JSON schema.
+    expect(call!.stdin).toContain('---CURRENT GROUPING---')
+    expect(call!.stdin).toContain('---CHANGES SINCE THE ANALYSIS---')
+    expect(call!.stdin).toContain('b.test.ts')
+    expect(call!.stdin).toContain('The delta JSON must match this JSON Schema')
+    // The delta is merged in code: the untouched file keeps its place and summary.
+    expect(result()).toMatchObject({ groups: [{ key: 'thing', filePaths: ['a.ts', 'b.test.ts'], summary: 'Implementation.' }] })
   })
 
   it('continues chat and applies a requested regrouping', async () => {

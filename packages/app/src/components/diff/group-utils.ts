@@ -1,5 +1,5 @@
 import type { RealignedLeaf, SliceAssignment } from '@pulls.review/core/analyze'
-import type { DirtySet, DiffCategory, DiffGroupLeaf, DiffSide, FileChange, GroupedResult, LineNote } from '@pulls.review/core/types'
+import type { DiffCategory, DiffGroupLeaf, DiffSide, DirtySet, FileChange, GroupedResult, LineNote } from '@pulls.review/core/types'
 import { realignGroups } from '@pulls.review/core/analyze'
 import { hunkFingerprint } from '@pulls.review/core/types'
 import { t } from '../../i18n'

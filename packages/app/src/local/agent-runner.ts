@@ -80,7 +80,7 @@ export function createAgentLlmRunner(rpc: LocalRpc, browser: LlmRunner): LlmRunn
       if (!choice)
         return browser.analyze(diff, options)
       const signal = options.signal ?? new AbortController().signal
-      const { streamId } = v.parse(v.object({ streamId: v.string() }), await rpc.call(LOCAL_RPC.agentAnalyze, { ...choice, diff, locale: settings.value.locale }))
+      const { streamId } = v.parse(v.object({ streamId: v.string() }), await rpc.call(LOCAL_RPC.agentAnalyze, { ...choice, diff, locale: settings.value.locale, base: options.incremental?.base }))
       const run = await follow(streamId, signal, (event) => {
         if (event.kind === 'progress')
           options.onProgress?.(event.progress)

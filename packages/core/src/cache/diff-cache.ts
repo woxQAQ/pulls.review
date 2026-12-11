@@ -1,7 +1,7 @@
 import type { Storage } from 'unstorage'
 import type { GroupedResult } from '../types/analyze'
 import type { ReviewData } from '../types/comment-threads'
-import type { DiffsPayload } from '../types/diff'
+import type { DiffsPayload, FileChange } from '../types/diff'
 import type { ReviewMarks } from './review-marks'
 import type { LlmSession, PersistedGroupSource, PrCacheBody, PrCacheEntry, PrCacheMeta } from './schema'
 import * as v from 'valibot'
@@ -170,21 +170,27 @@ export function createDiffCache(storage: Storage, reviewMarks: ReviewMarks, budg
     // Slice marks key on hunk content, not file shas, so pruning them needs the kept
     // entries' hunk fingerprints and their analyses' snapshots - bodies are read only
     // when slice marks exist at all (a plain eviction stays metadata-only).
-    let hunkHashes: Set<string> | undefined
-    if ((await storage.getKeys(SLICE_MARKS_PREFIX)).length > 0) {
-      hunkHashes = new Set()
-      for (const meta of kept) {
-        const body = await getBody(meta.key)
-        if (!body)
-          continue
-        for (const file of body.diff.files)
-          hunkFingerprints(file).forEach(hash => hunkHashes!.add(hash))
-        for (const result of Object.values(body.analyzedBy))
-          for (const snapshot of Object.values(result?.splitFiles ?? {}))
-            snapshot.hunkHashes.forEach(hash => hunkHashes!.add(hash))
+    const hunkHashes = (await storage.getKeys(SLICE_MARKS_PREFIX)).length > 0
+      ? await collectHunkHashes(kept)
+      : undefined
+    await reviewMarks.prune(new Set(kept.flatMap(meta => meta.fileShas)), hunkHashes)
+  }
+
+  /** Every hunk fingerprint a kept entry still references, from its diff and its analyses' snapshots. */
+  async function collectHunkHashes(kept: PrCacheMeta[]): Promise<Set<string>> {
+    const hashes = new Set<string>()
+    for (const meta of kept) {
+      const body = await getBody(meta.key)
+      if (!body)
+        continue
+      for (const file of body.diff.files)
+        hunkFingerprints(file).forEach(hash => hashes.add(hash))
+      for (const result of Object.values(body.analyzedBy)) {
+        for (const snapshot of Object.values(result?.splitFiles ?? {}))
+          snapshot.hunkHashes.forEach(hash => hashes.add(hash))
       }
     }
-    await reviewMarks.prune(new Set(kept.flatMap(meta => meta.fileShas)), hunkHashes)
+    return hashes
   }
 
   /**
@@ -206,21 +212,28 @@ export function createDiffCache(storage: Storage, reviewMarks: ReviewMarks, budg
 
     const reviewed = await reviewMarks.get(changed.map(file => previousByPath.get(file.path)!.sha))
     const reviewedSlices = await reviewMarks.getSlices(changed.flatMap(file => hunkFingerprints(previousByPath.get(file.path)!)))
-
     return diff.files
-      .filter((file) => {
-        if (flagged.has(file.path))
-          return true
-        const previous = previousByPath.get(file.path)
-        if (!previous || previous.sha === file.sha)
-          return false
-        if (reviewed.has(previous.sha))
-          return true
-        // A hunk the reviewer marked is gone from (or edited in) the new version.
-        const liveHashes = new Set(hunkFingerprints(file))
-        return hunkFingerprints(previous).some(hash => reviewedSlices.has(hash) && !liveHashes.has(hash))
-      })
+      .filter(file => wasReviewedBefore(file, { previousByPath, flagged, reviewed, reviewedSlices }))
       .map(file => file.path)
+  }
+
+  /** The file's earlier version was reviewed and later commits replaced it. */
+  function wasReviewedBefore(file: FileChange, ctx: {
+    previousByPath: Map<string, FileChange>
+    flagged: Set<string>
+    reviewed: Set<string>
+    reviewedSlices: Set<string>
+  }): boolean {
+    if (ctx.flagged.has(file.path))
+      return true
+    const previous = ctx.previousByPath.get(file.path)
+    if (!previous || previous.sha === file.sha)
+      return false
+    if (ctx.reviewed.has(previous.sha))
+      return true
+    // A marked hunk of the previous version no longer exists in the new one.
+    const liveHashes = new Set(hunkFingerprints(file))
+    return hunkFingerprints(previous).some(hash => ctx.reviewedSlices.has(hash) && !liveHashes.has(hash))
   }
 
   return {

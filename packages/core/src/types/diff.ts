@@ -24,10 +24,10 @@ export type DiffHunk = v.InferOutput<typeof DiffHunkSchema>
  * - conservative, but always honest about what changed.
  */
 export function hunkFingerprint(patch: string): string {
-  let hash = 0xcbf29ce484222325n
+  let hash = 0xCBF29CE484222325n
   for (let i = 0; i < patch.length; i++) {
     hash ^= BigInt(patch.charCodeAt(i))
-    hash = BigInt.asUintN(64, hash * 0x100000001b3n)
+    hash = BigInt.asUintN(64, hash * 0x100000001B3n)
   }
   return hash.toString(16).padStart(16, '0')
 }

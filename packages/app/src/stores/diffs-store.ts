@@ -112,6 +112,7 @@ export function createDiffsStore(source: DiffSource, opts: DiffsStoreOptions): D
           diff,
           session: llmSession,
           getCacheKey: () => cacheKey.value,
+          getAiResult: () => aiResult.value,
           setResult: (result) => {
             analyzedBy.value = { ...analyzedBy.value, llm: result }
             analyzedHeadSha.value = diff.value?.head?.sha

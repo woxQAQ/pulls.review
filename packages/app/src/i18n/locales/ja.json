@@ -110,6 +110,9 @@
     "loadFailed": "この pull request を読み込めませんでした",
     "somethingWrong": "問題が発生しました",
     "newCommits": "キャッシュ後にこの pull request に新しいコミットがあります。",
+    "analysisDirty": "この分析以降 {n} 件の変更",
+    "updateAnalysis": "分析を更新",
+    "reanalyzeFull": "完全な再分析",
     "autoRefreshNextTime": "次回から自動更新",
     "endOfDiff": "diff の末尾に到達しました。",
     "rules": "ルール",
@@ -253,7 +256,9 @@
     "collapseTests": "テストファイルを折りたたむ",
     "test": "テストファイル",
     "noLongerInDiff": "この diff にはもう含まれていません",
-    "removed": "削除済み"
+    "removed": "削除済み",
+    "hunkSlice": "{total} 個の hunk のうち {count} 個",
+    "hunkSliceTitle": "分析はこのファイルを複数のグループに分割しました。このグループにはこれらの hunk のみ表示されます"
   },
   "reviewProgress": {
     "title": "レビューの進捗",

@@ -7,7 +7,7 @@ import type { ResolvedModel } from './model'
 import type { Analysis } from './schema'
 import { normalizeGroupedResult } from '../../../types/analyze'
 import { hunkFingerprints } from '../../../types/diff'
-import { runAgent } from './agent'
+import { runAgent, runDeltaAgent } from './agent'
 
 export const LLM_SCHEMA_VERSION = 1
 
@@ -137,5 +137,15 @@ export function modelStamp(resolved: ResolvedModel): string {
 /** `locale` is both the language the summaries are written in and the stamp on the result. */
 export async function runLlmAnalysis(diff: DiffsPayload, resolved: ResolvedModel, locale: Locale, options?: LlmAnalyzeOptions): Promise<{ result: GroupedResult, transcript: AgentMessage[] }> {
   const { analysis, transcript } = await runAgent(diff, resolved, locale, options)
+  return { result: toGroupedResult(diff, analysis, modelStamp(resolved), locale), transcript }
+}
+
+/**
+ * Incremental re-analysis (`plans/13`): folds what a saved result no longer covers into
+ * it and re-stamps everything (fresh `splitFiles` snapshots, new `generatedAt`). The
+ * transcript starts a new chat session - the old one's view of the diff is stale.
+ */
+export async function runLlmDeltaAnalysis(diff: DiffsPayload, resolved: ResolvedModel, locale: Locale, base: GroupedResult, options?: LlmAnalyzeOptions): Promise<{ result: GroupedResult, transcript: AgentMessage[] }> {
+  const { analysis, transcript } = await runDeltaAgent(diff, resolved, locale, base, options)
   return { result: toGroupedResult(diff, analysis, modelStamp(resolved), locale), transcript }
 }

@@ -1,7 +1,10 @@
 import type { Locale } from '../../../locales'
+import type { GroupedResult } from '../../../types/analyze'
 import type { DiffsPayload, FileChange } from '../../../types/diff'
+import type { RealignedLeaf, RealignResult } from '../../slices'
 import picomatch from 'picomatch'
 import { promptLanguageName } from '../../../locales'
+import { realignGroups } from '../../slices'
 import { GENERATED_PATTERNS } from '../rule-based/rules'
 
 const isGeneratedPath = picomatch(GENERATED_PATTERNS)
@@ -84,6 +87,19 @@ export function buildCliAgentSystemPrompt({ patchPath, repository }: CliAgentPro
 ${OUTPUT_SECTION}`
 }
 
+export const DELTA_SYSTEM_PROMPT = `<role>
+You maintain an existing grouping of a GitHub pull request's changed files. The pull request gained new commits since the grouping was made; you assign only what changed, keeping the reviewer's existing mental model intact.
+</role>
+
+<workflow>
+1. Read the current grouping skeleton and the CHANGES list. Every change must end up assigned exactly once.
+2. Prefer the group a change's neighbors already belong to: for a changed split file, the prompt names the groups its unchanged hunks are in. Create a new group only when a change is clearly a new intent.
+3. Call read_diffs for any changed file you cannot place confidently from its path and hunk headers alone.
+4. Call submit_delta once. If it returns an error, fix exactly what it names and call it again.
+</workflow>
+
+${OUTPUT_SECTION}`
+
 export const CHAT_SYSTEM_SECTION = `<chat>
 The grouping has been submitted and the reviewer is now asking follow-up questions about this pull request.
 - Always reply in the same natural language as the user's latest message, whatever language the diffs, summaries and earlier messages are in. Keep code, paths and identifiers as they are.
@@ -151,6 +167,90 @@ export function buildManifest(files: FileChange[]): string {
       lines.push(dir ? `  ${buildManifestFileLine(file)}` : buildManifestFileLine(file))
   }
   return lines.join('\n')
+}
+
+/** Skeleton line for one leaf: which files and slices it currently holds of the live diff. */
+function skeletonLines(realigned: RealignResult): string[] {
+  const lines: string[] = []
+  const visit = (leaf: RealignedLeaf, depth: number) => {
+    const indent = '  '.repeat(depth)
+    lines.push(`${indent}- "${leaf.leaf.key}" ${leaf.leaf.label}${leaf.leaf.summary ? ` - ${leaf.leaf.summary}` : ''}`)
+    for (const slice of leaf.slices) {
+      const parts = slice.hunks
+        ? ` [hunks ${slice.hunks.join(', ')} of ${slice.file.hunks.length}]`
+        : ''
+      lines.push(`${indent}  ${slice.file.path}${parts}`)
+    }
+    for (const path of leaf.missing)
+      lines.push(`${indent}  ${path} (no longer in the diff)`)
+  }
+  for (const group of realigned.groups) {
+    visit(group.leaf, 0)
+    group.children.forEach(child => visit(child, 1))
+  }
+  return lines
+}
+
+/** The first user message of an incremental re-analysis: skeleton plus dirty set. */
+export function buildDeltaPrompt(diff: DiffsPayload, base: GroupedResult, locale: Locale): string {
+  const realigned = realignGroups(base.groups, diff.files, base.splitFiles)
+  const filesByPath = new Map(diff.files.map(file => [file.path, file]))
+  const parts = [`PR title: ${diff.title}`]
+  parts.push(`---CURRENT GROUPING---\n${skeletonLines(realigned).join('\n')}`)
+
+  const changes: string[] = []
+  if (realigned.dirty.newFiles.length > 0) {
+    changes.push('New files (assign each whole, or split one across groups covering every hunk):')
+    for (const path of realigned.dirty.newFiles) {
+      const file = filesByPath.get(path)!
+      changes.push(`  ${path}  ${STATUS_LETTERS[file.status]}  +${file.additions}/-${file.deletions}${file.hunks.length > 1 ? `  ${file.hunks.length} hunks` : ''}`)
+    }
+  }
+  if (realigned.dirty.changedHunks.length > 0) {
+    changes.push('Changed split files (assign each listed hunk; unchanged hunks stay where they are):')
+    for (const entry of realigned.dirty.changedHunks) {
+      const file = filesByPath.get(entry.path)!
+      const homes = realigned.groups
+        .flatMap(group => [group.leaf, ...group.children])
+        .flatMap(leaf => leaf.slices
+          .filter(slice => slice.file === file && slice.hunks)
+          .map(slice => `"${leaf.leaf.key}" holds hunks ${slice.hunks!.join(', ')}`))
+      changes.push(`  ${entry.path}  dirty hunks: ${entry.hunks.join(', ')}${homes.length ? `; ${homes.join('; ')}` : ''}`)
+    }
+  }
+  if (realigned.dirty.removedPaths.length > 0)
+    changes.push(`Removed paths (already dropped; assign nothing): ${realigned.dirty.removedPaths.join(', ')}`)
+  parts.push(`---CHANGES SINCE THE ANALYSIS---\n${changes.join('\n')}`)
+
+  const dirtyPaths = [...realigned.dirty.newFiles, ...realigned.dirty.changedHunks.map(entry => entry.path)]
+  const diffsText = renderFilesAsText(dirtyPaths.map(path => filesByPath.get(path)!))
+  if (diffsText.length <= INLINE_DIFF_CHAR_LIMIT)
+    parts.push(`---DIFFS--- (the changed files' full diffs; reference hunks by their [hunk N] numbers)\n${diffsText}`)
+  parts.push(`Respond and categorize in ${promptLanguageName(locale)}.`)
+  return parts.join('\n\n')
+}
+
+/**
+ * The system prompt for an incremental re-analysis through a local agent CLI
+ * (`plans/13`): the delta role, the patch on disk instead of `read_diffs`, and a JSON
+ * delta answer instead of `submit_delta`.
+ */
+export function buildCliAgentDeltaSystemPrompt({ patchPath, repository }: CliAgentPromptOptions): string {
+  const files = repository
+    ? `Open files in the repository when the hunks are not enough to tell what a change is for. Never modify anything.`
+    : `The patch is all there is: the repository is not checked out here.`
+  return `<role>
+You maintain an existing grouping of a GitHub pull request's changed files. The pull request gained new commits since the grouping was made; you assign only what changed, keeping the reviewer's existing mental model intact.
+</role>
+
+<workflow>
+1. Read the current grouping skeleton and the CHANGES list. Every change must end up assigned exactly once.
+2. Prefer the group a change's neighbors already belong to: for a changed split file, the prompt names the groups its unchanged hunks are in. Create a new group only when a change is clearly a new intent.
+3. The full patch is at ${patchPath}; read the changed files there when you cannot place them from paths and hunk headers alone. ${files}
+4. Finish by answering with the delta as JSON matching the schema, and nothing else.
+</workflow>
+
+${OUTPUT_SECTION}`
 }
 
 /** The first user message. Stays English whatever `locale` is; only the closing instruction names the output language. */

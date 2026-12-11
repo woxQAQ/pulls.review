@@ -110,6 +110,9 @@
     "loadFailed": "Dieser Pull Request konnte nicht geladen werden",
     "somethingWrong": "Etwas ist schiefgelaufen",
     "newCommits": "Dieser Pull Request hat seit dem Zwischenspeichern neue Commits.",
+    "analysisDirty": "{n} Änderungen seit dieser Analyse",
+    "updateAnalysis": "Analyse aktualisieren",
+    "reanalyzeFull": "Vollständige Neuanalyse",
     "autoRefreshNextTime": "Nächstes Mal automatisch aktualisieren",
     "endOfDiff": "Du hast das Ende des Diffs erreicht.",
     "rules": "Regeln",
@@ -253,7 +256,9 @@
     "collapseTests": "Testdateien einklappen",
     "test": "Testdatei",
     "noLongerInDiff": "Nicht mehr in diesem Diff",
-    "removed": "entfernt"
+    "removed": "entfernt",
+    "hunkSlice": "{count} von {total} Hunks",
+    "hunkSliceTitle": "Die Analyse hat diese Datei auf mehrere Gruppen aufgeteilt; diese Gruppe zeigt nur diese Hunks"
   },
   "reviewProgress": {
     "title": "Review-Fortschritt",
