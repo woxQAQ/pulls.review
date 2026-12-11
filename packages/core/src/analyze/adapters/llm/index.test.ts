@@ -234,6 +234,59 @@ describe('reconcile', () => {
     ])
   })
 
+  it('keeps a valid split and stamps the split file\'s fingerprint snapshot', async () => {
+    const twoHunks = {
+      ...file('s.ts'),
+      hunks: [
+        { header: '@@ -1,1 +1,1 @@', oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, patch: '+a' },
+        { header: '@@ -9,1 +9,1 @@', oldStart: 9, oldLines: 1, newStart: 9, newLines: 1, patch: '+b' },
+      ],
+    }
+    const analysis: Analysis = {
+      overallSummary: 'Summary.',
+      groups: [
+        { key: 'one', label: 'One', category: 'core', filePaths: ['s.ts'], splits: [{ path: 's.ts', hunks: [0] }] },
+        { key: 'two', label: 'Two', category: 'core', filePaths: ['s.ts'], splits: [{ path: 's.ts', hunks: [1] }] },
+      ],
+    }
+    faux.setResponses([submit(analysis)])
+
+    const result = (await analyze(diffWithFiles(twoHunks))).result
+
+    expect(result.groups.map(group => [group.key, group.splits])).toEqual([
+      ['one', [{ path: 's.ts', hunks: [0] }]],
+      ['two', [{ path: 's.ts', hunks: [1] }]],
+    ])
+    expect(result.splitFiles?.['s.ts']).toEqual({ sha: 's.ts', hunkHashes: [expect.any(String), expect.any(String)] })
+  })
+
+  it('degrades a malformed split to whole-file first-group-wins', async () => {
+    const twoHunks = {
+      ...file('s.ts'),
+      hunks: [
+        { header: '@@ -1,1 +1,1 @@', oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, patch: '+a' },
+        { header: '@@ -9,1 +9,1 @@', oldStart: 9, oldLines: 1, newStart: 9, newLines: 1, patch: '+b' },
+      ],
+    }
+    // hunk 1 never assigned: the coverage error retries, then the tool accepts anyway -
+    // reconcile is what keeps the result usable.
+    const analysis: Analysis = {
+      overallSummary: 'Summary.',
+      groups: [
+        { key: 'one', label: 'One', category: 'core', filePaths: ['s.ts'], splits: [{ path: 's.ts', hunks: [0] }] },
+        { key: 'two', label: 'Two', category: 'core', filePaths: ['s.ts'] },
+      ],
+    }
+    faux.setResponses([submit(analysis), submit(analysis)])
+
+    const result = (await analyze(diffWithFiles(twoHunks))).result
+
+    expect(result.groups).toEqual([
+      { key: 'one', label: 'One', category: 'core', filePaths: ['s.ts'], children: undefined, fileNotes: undefined, lineNotes: undefined, splits: undefined },
+    ])
+    expect(result.splitFiles).toBeUndefined()
+  })
+
   it('keeps notes and critical flags, dropping notes on paths the group does not hold', async () => {
     const analysis: Analysis = {
       overallSummary: 'Summary.',
