@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import nestedGroups from '../../../test/fixtures/synthetic/nested-groups.json'
 import partiallyReviewed from '../../../test/fixtures/synthetic/partially-reviewed.json'
+import splitFile from '../../../test/fixtures/synthetic/split-file.json'
 import staleAnalysis from '../../../test/fixtures/synthetic/stale-analysis.json'
 import { createMockDiffsStore } from '../../stores/mock-diffs-store'
 import DiffGroup from './DiffGroup.vue'
@@ -42,5 +43,13 @@ export const Collapsed: Story = {
     group: resolveGroups(partiallyReviewed.grouped as any, partiallyReviewed.diff.files as any).groups[0]!,
     store: createMockDiffsStore({ reviewed: partiallyReviewed.reviewedShas }),
     collapsed: true,
+  },
+}
+
+/** The analysis split `api.ts` across two groups: this one renders only its hunks (plans/13). */
+export const WithSplitFile: Story = {
+  args: {
+    group: resolveGroups(splitFile.grouped as any, splitFile.diff.files as any).groups[0]!,
+    store: createMockDiffsStore({}),
   },
 }

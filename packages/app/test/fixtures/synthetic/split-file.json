@@ -1,0 +1,139 @@
+{
+  "diff": {
+    "ref": {
+      "kind": "github-pr",
+      "owner": "o",
+      "repo": "r",
+      "number": "42"
+    },
+    "title": "Add displayName, fix the timeout",
+    "files": [
+      {
+        "path": "src/api.ts",
+        "status": "modified",
+        "additions": 4,
+        "deletions": 1,
+        "isBinary": false,
+        "sha": "sha-api",
+        "hunks": [
+          {
+            "header": "@@ -3,2 +3,3 @@ export interface User {",
+            "oldStart": 3,
+            "oldLines": 2,
+            "newStart": 3,
+            "newLines": 3,
+            "patch": " export interface User {\n+  displayName: string\n   id: string"
+          },
+          {
+            "header": "@@ -20,1 +21,1 @@",
+            "oldStart": 20,
+            "oldLines": 1,
+            "newStart": 21,
+            "newLines": 1,
+            "patch": "-const TIMEOUT = 30\n+const TIMEOUT = 90"
+          },
+          {
+            "header": "@@ -40,2 +41,3 @@ export function fetchUser",
+            "oldStart": 40,
+            "oldLines": 2,
+            "newStart": 41,
+            "newLines": 3,
+            "patch": " export function fetchUser(id: string) {\n+  const span = tracer.startSpan('fetchUser')\n   return api.get(`/users/${id}`)"
+          }
+        ]
+      },
+      {
+        "path": "src/feature.ts",
+        "status": "added",
+        "additions": 3,
+        "deletions": 0,
+        "isBinary": false,
+        "sha": "sha-feature",
+        "hunks": [
+          {
+            "header": "@@ -0,0 +0,3 @@",
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 0,
+            "newLines": 3,
+            "patch": "+export function displayName(user: User) {\n+  return user.displayName ?? user.id\n+}"
+          }
+        ]
+      },
+      {
+        "path": "src/fix.test.ts",
+        "status": "added",
+        "additions": 1,
+        "deletions": 0,
+        "isBinary": false,
+        "sha": "sha-fix",
+        "hunks": [
+          {
+            "header": "@@ -0,0 +0,1 @@",
+            "oldStart": 0,
+            "oldLines": 0,
+            "newStart": 0,
+            "newLines": 1,
+            "patch": "+it('times out after 90s', () => {})"
+          }
+        ]
+      }
+    ]
+  },
+  "grouped": {
+    "source": "llm",
+    "generatedAt": "2026-01-01T00:00:00.000Z",
+    "schemaVersion": 1,
+    "overallSummary": "Adds displayName to users, and fixes an unrelated timeout.",
+    "groups": [
+      {
+        "key": "feature",
+        "label": "Display name",
+        "category": "core",
+        "summary": "The displayName feature.",
+        "filePaths": [
+          "src/api.ts",
+          "src/feature.ts"
+        ],
+        "splits": [
+          {
+            "path": "src/api.ts",
+            "hunks": [
+              0,
+              2
+            ]
+          }
+        ]
+      },
+      {
+        "key": "fix",
+        "label": "Timeout fix",
+        "category": "core",
+        "summary": "Drive-by timeout bump and its test.",
+        "filePaths": [
+          "src/api.ts",
+          "src/fix.test.ts"
+        ],
+        "splits": [
+          {
+            "path": "src/api.ts",
+            "hunks": [
+              1
+            ]
+          }
+        ]
+      }
+    ],
+    "splitFiles": {
+      "src/api.ts": {
+        "sha": "sha-api",
+        "hunkHashes": [
+          "137979b599523f9f",
+          "3e1fe3f1b18f73ed",
+          "da10128247f9c176"
+        ]
+      }
+    }
+  },
+  "reviewedShas": []
+}
