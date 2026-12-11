@@ -51,6 +51,8 @@ export type LocalAgentInfo = v.InferOutput<typeof LocalAgentInfoSchema>
 const TranscriptMessageSchema = v.looseObject({ role: v.string() })
 
 export const AgentStreamEventSchema = v.variant('kind', [
+  /** Emitted as soon as the agent CLI reports its session id, so mid-run interrupts keep it. */
+  v.object({ kind: v.literal('session'), agent: AgentSessionRefSchema }),
   /** The live transcript so far, replaced each time. */
   v.object({ kind: v.literal('messages'), messages: v.array(TranscriptMessageSchema) }),
   v.object({ kind: v.literal('progress'), progress: AnalyzeProgressSchema }),
@@ -68,7 +70,8 @@ export const AgentStreamEventSchema = v.variant('kind', [
 ])
 /** The schema's output with the messages as the pi type they are; the browser parses then treats them so. */
 export type AgentStreamEvent
-  = | { kind: 'messages', messages: AgentMessage[] }
+  = | { kind: 'session', agent: AgentSessionRef }
+    | { kind: 'messages', messages: AgentMessage[] }
     | { kind: 'progress', progress: AnalyzeProgress }
     | { kind: 'result', result: GroupedResult }
     | { kind: 'end', stopReason: 'done' | 'error' | 'aborted', agent?: AgentSessionRef, error?: string, code?: string }

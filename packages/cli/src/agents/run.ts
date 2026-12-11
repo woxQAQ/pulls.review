@@ -8,6 +8,15 @@ import { join, relative } from 'node:path'
 import { buildAgentSystemPrompt, parseJsonAnswer, renderFilesAsText, withoutJsonFence } from '@pulls.review/core/llm'
 import { AGENT_SESSION_LOST } from '@pulls.review/core/local-rpc'
 
+export interface AgentResumeOptions {
+  /** Native CLI session to resume (Tier 1). */
+  agent?: AgentSessionRef
+  /** Continuation prompt when resuming an existing CLI session. */
+  prompt?: string
+  /** Cold fallback prompt when the CLI session is absent or lost (Tier 2). */
+  fallbackPrompt?: string
+}
+
 export interface AgentRunOptions {
   cli: AgentCli
   model?: string
@@ -15,6 +24,8 @@ export interface AgentRunOptions {
   locale: Locale
   /** Set for an incremental re-analysis: the saved grouping to fold the dirty set into. */
   base?: GroupedResult
+  /** Resume from an interrupted run (`plans/14-ai-analysis-redesign-and-resume.md`). */
+  resume?: AgentResumeOptions
   /** The repository for a local diff - the agent may open its files - or a scratch dir for a GitHub one. */
   cwd: string
   /** Where the patch is written for the agent to read. */
@@ -92,6 +103,7 @@ export async function runTurn(cli: AgentCli, input: Omit<AgentRunInput, 'signal'
     switch (event.kind) {
       case 'session':
         outcome.session = { agent: cli.name, id: event.id, model: event.model ?? model }
+        emit({ kind: 'session', agent: outcome.session })
         break
       case 'message':
         onMessage(event.message)

@@ -22,6 +22,11 @@ export interface LlmChatInput {
   onGroupingUpdate: (result: GroupedResult) => void | Promise<void>
 }
 
+export interface LlmRunnerChoice {
+  runnerKind: 'browser' | 'cli' | 'acp'
+  modelStamp: string
+}
+
 /**
  * Where a model runs: in this browser with a key from Settings (the site), or on the
  * `pulls.review` server through a local agent CLI (`plans/11-local-agents.md`). One per
@@ -30,6 +35,8 @@ export interface LlmChatInput {
 export interface LlmRunner {
   /** Reactive: reads Settings (and, for the server, what it found). */
   isSetup: () => boolean
+  /** Describes the currently active runner/model for telemetry and checkpoint metadata. */
+  describeChoice?: () => LlmRunnerChoice | undefined
   analyze: (diff: DiffsPayload, options: LlmAnalyzeOptions) => Promise<LlmAnalyzeRun>
   /** Resolves to the whole transcript after the reply; an error reply is a message with `stopReason: 'error'`, not a rejection. */
   chat: (input: LlmChatInput) => Promise<AgentMessage[]>

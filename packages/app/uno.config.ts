@@ -80,6 +80,7 @@ export function createUnoConfig() {
       // The preset ships no z-index scale and blocks plain `z-<number>` on purpose.
       {
         'z-file-diff-header': 'z-[10]',
+        'z-analysis-workspace': 'z-[25]',
         'z-nav': 'z-[30]',
         'z-dropdown': 'z-[40]',
         'z-tooltip': 'z-[45]',

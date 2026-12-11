@@ -17,8 +17,10 @@ const WRITE_TOOLS = ['Bash', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'WebF
 
 /** `claude -p --output-format stream-json --verbose`: one JSON object per line, these shapes. */
 const Text = v.object({ type: v.literal('text'), text: v.string() })
+const Thinking = v.object({ type: v.literal('thinking'), thinking: v.string() })
 const Content = v.variant('type', [
   Text,
+  Thinking,
   v.object({ type: v.literal('tool_use'), id: v.string(), name: v.string(), input: v.unknown() }),
   v.object({
     type: v.literal('tool_result'),
@@ -61,6 +63,9 @@ function mapLine(line: ClaudeLine, model: string, toolNames: Map<string, string>
       for (const part of line.message.content) {
         if (part.type === 'text') {
           content.push({ type: 'text', text: part.text })
+        }
+        else if (part.type === 'thinking') {
+          content.push({ type: 'thinking', thinking: part.thinking })
         }
         else if (part.type === 'tool_use') {
           toolNames.set(part.id, part.name)

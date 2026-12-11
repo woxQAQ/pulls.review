@@ -1,9 +1,10 @@
-import type { CacheRepositories, LlmSession, PrCacheEntry } from '@pulls.review/core/cache'
+import type { AnalysisCheckpoint, CacheRepositories, LlmSession, PrCacheEntry } from '@pulls.review/core/cache'
 import type { DiffSource, DiffsPayload, DirtySet, FileChange, GroupedResult, GroupSource, ReviewData } from '@pulls.review/core/types'
 import type { LlmRunner } from '../analyze/llm-runner'
 import type { ResolvedSlice } from '../components/diff/group-utils'
+import type { AnalysisRunManager } from './analysis-run-manager'
 import type { DiffsStore, DiffsStoreLlm } from './types'
-import { computed, getCurrentScope, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, reactive, ref, shallowRef, watch } from 'vue'
 import { resolveAdapter, ruleBasedAdapter } from '../analyze'
 import { EMPTY_DIRTY, liveHunkFingerprints, resolveGroups } from '../components/diff/group-utils'
 import { i18n, t } from '../i18n'
@@ -22,6 +23,8 @@ export interface DiffsStoreOptions {
   cache: CacheRepositories
   /** Where AI analysis runs; absent in a build without LLM support (the embed), which then has no `store.llm`. */
   llm?: LlmRunner
+  /** App-scoped parallel run manager; keeps in-flight analyses alive across navigation (plans/14). */
+  analysisRuns?: AnalysisRunManager
   /** Login from the page's `?from=` query: load that user's shared analysis (see plans/07). */
   from?: string
 }
@@ -43,10 +46,8 @@ export function createDiffsStore(source: DiffSource, opts: DiffsStoreOptions): D
   const reviewedHunks = ref(new Set<string>())
   const changedSinceReviewed = ref(new Set<string>())
   const llmSession = shallowRef<LlmSession>()
+  const llmCheckpoint = shallowRef<AnalysisCheckpoint>()
   const llm = shallowRef<DiffsStoreLlm>()
-
-  if (getCurrentScope())
-    onScopeDispose(() => llm.value?.abort())
 
   // SWR seeds for the sub-stores, set when a cached PR entry carries them.
   let cachedReviewData: ReviewData | undefined
@@ -109,8 +110,10 @@ export function createDiffsStore(source: DiffSource, opts: DiffsStoreOptions): D
         llm.value = createLlmStore({
           cache,
           runner,
+          runs: opts.analysisRuns,
           diff,
           session: llmSession,
+          checkpoint: llmCheckpoint,
           getCacheKey: () => cacheKey.value,
           getAiResult: () => aiResult.value,
           setResult: (result) => {
@@ -243,6 +246,7 @@ export function createDiffsStore(source: DiffSource, opts: DiffsStoreOptions): D
     analyzedBy.value = { ...entry.analyzedBy, 'rule-based': await ruleBasedAdapter.analyze(entry.diff) }
     analyzedHeadSha.value = entry.analyzedHeadSha
     llmSession.value = entry.llmSession as LlmSession | undefined
+    llmCheckpoint.value = await cache.analysisCheckpoints.get(key)
     await loadReviewed()
   }
 

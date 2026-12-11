@@ -16,7 +16,7 @@ import { createDiffsStore } from '../../../../stores/diffs-store'
 const props = defineProps<{ sourceRef: RoutableRef }>()
 
 const route = useRoute()
-const { cache, credentials, llm } = useAppContext()
+const { cache, credentials, llm, analysisRuns } = useAppContext()
 
 // Read once: `App.vue` keys the routed page by path, so another diff mounts a fresh page and store.
 const ref = props.sourceRef
@@ -24,11 +24,11 @@ const ref = props.sourceRef
 // `?from=<login>` deep-links a shared analysis (see plans/07); read once, never rewritten.
 const from = typeof route.query.from === 'string' ? route.query.from : undefined
 
-const parent = createDiffsStore(createGithubSource(ref, credentials, { tokenMeta: resolveStoredTokenMeta }), { cache, llm, from })
+const parent = createDiffsStore(createGithubSource(ref, credentials, { tokenMeta: resolveStoredTokenMeta }), { cache, llm, analysisRuns, from })
 const { store, commitNav, selected } = useCommitView(
   parent,
   sha => createGithubSource({ kind: 'github-commit', owner: ref.owner, repo: ref.repo, sha }, credentials, { tokenMeta: resolveStoredTokenMeta }),
-  { cache, llm },
+  { cache, llm, analysisRuns },
 )
 
 // Matches the header's title and label; before the diff loads, the repo still

@@ -37,9 +37,15 @@ const props = defineProps<{
   windowScroll?: boolean
 }>()
 
-// Compile-time: with LLM support off `store.llm` is never set, so the widget is dead code.
+// Compile-time: with LLM support off `store.llm` is never set, so these widgets are dead code.
 const ChatWidget = import.meta.env.PR_LLM
   ? defineAsyncComponent(() => import('../chat/ChatWidget.vue'))
+  : undefined
+const AnalysisWorkspace = import.meta.env.PR_LLM
+  ? defineAsyncComponent(() => import('./AnalysisWorkspace.vue'))
+  : undefined
+const AnalysisStatusBar = import.meta.env.PR_LLM
+  ? defineAsyncComponent(() => import('./AnalysisStatusBar.vue'))
   : undefined
 
 // Compiled out of the embed: its single IIFE would inline the whole diagram renderer
@@ -91,10 +97,25 @@ function toggleGroup(key: string) {
 }
 
 const fileDrawerOpen = ref(false)
+const analysisOpen = ref(false)
 watch(isWide, (wide) => {
   if (wide)
     fileDrawerOpen.value = false
 })
+
+function openAnalysis() {
+  analysisOpen.value = true
+}
+
+function startIncrementalUpdate() {
+  analysisOpen.value = true
+  void props.store?.llm?.update()
+}
+
+function startFullReanalysis() {
+  analysisOpen.value = true
+  void props.store?.llm?.reanalyze()
+}
 
 const totalFiles = computed(() => diff.value?.files.length ?? 0)
 const reviewedCount = computed(() => {
@@ -113,15 +134,17 @@ const reviewedCount = computed(() => {
 const scrollY = ref(0)
 let scrollFrame = 0
 useEventListener(() => props.windowScroll ? document : (props.document ?? document), 'scroll', (event) => {
-  if (scrollFrame)
+  if (scrollFrame || analysisOpen.value)
     return
   const target = event.target
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = 0
+    if (analysisOpen.value)
+      return
     const y = target instanceof Element ? target.scrollTop : window.scrollY
     // The header only reads whether the page left the top; updating the ref on every
     // frame would re-render it on every frame.
-    if (y > 20 !== scrollY.value > 20)
+    if ((y > 20) !== (scrollY.value > 20))
       scrollY.value = y
     updateVisibleGroups()
     updateVisibleFiles()
@@ -145,6 +168,8 @@ const { height: descriptionHeight } = useElementSize(descriptionBodyRef)
 const descriptionCollapsible = computed(() => descriptionHeight.value > DESCRIPTION_COLLAPSED_HEIGHT)
 const descriptionClamped = computed(() => descriptionCollapsible.value && !descriptionOpen.value)
 function updateVisibleGroups() {
+  if (analysisOpen.value)
+    return
   const root = props.document ?? document
   const viewportHeight = window.innerHeight
   const descriptionRect = root.getElementById(descriptionId)?.getBoundingClientRect()
@@ -166,6 +191,8 @@ function updateVisibleGroups() {
 // next marker in the same column, or to the column's end.
 const filesVisible = ref<string[]>([])
 function updateVisibleFiles() {
+  if (analysisOpen.value)
+    return
   const root = props.document ?? document
   const viewportHeight = window.innerHeight
   const markers = [...root.querySelectorAll<HTMLElement>('[data-file-start]')]
@@ -202,8 +229,11 @@ function selectFileFromDrawer(key: string, groupKey: string, parentKey?: string)
 }
 
 function selectDescription() {
+  analysisOpen.value = false
   descriptionOpen.value = true
-  scrollToElement((props.document ?? document).getElementById(descriptionId))
+  nextTick(() => {
+    scrollToElement((props.document ?? document).getElementById(descriptionId))
+  })
 }
 
 // Once dragged, the sidebar takes that width over its default `w-64` - capped, so the
@@ -264,7 +294,7 @@ function refreshFromBanner() {
 <template>
   <div
     ref="root"
-    class="diffs-page bg-base color-base"
+    class="diffs-page relative min-h-screen bg-base color-base"
     :style="styles"
   >
     <div>
@@ -305,9 +335,27 @@ function refreshFromBanner() {
           :scroll-y="scrollY"
           :description-visible="descriptionVisible"
           :commit-nav="commitNav"
+          :analysis-open="analysisOpen"
           @select-description="selectDescription"
           @open-files="fileDrawerOpen = true"
+          @open-analysis="openAnalysis"
+          @close-analysis="analysisOpen = false"
         />
+
+        <!-- Full-viewport sticky layer over the untouched diff tree: switching in and back
+             never unmounts FileDiffs / @pierre/diffs or resets scroll position. -->
+        <div
+          v-if="AnalysisWorkspace && analysisOpen && store?.llm"
+          class="pointer-events-none absolute inset-0 z-analysis-workspace"
+        >
+          <div class="pointer-events-auto sticky top-[var(--diffs-header-height,0px)] h-[calc(100vh-var(--diffs-header-height,0px))] overflow-y-auto overscroll-contain bg-base">
+            <AnalysisWorkspace
+              :store="store"
+              @close="analysisOpen = false"
+              @view-result="analysisOpen = false"
+            />
+          </div>
+        </div>
 
         <FileTreeDrawer
           v-if="!isWide"
@@ -325,7 +373,7 @@ function refreshFromBanner() {
         />
 
         <button
-          v-if="!isWide && !fileDrawerOpen"
+          v-if="!isWide && !fileDrawerOpen && !analysisOpen"
           type="button"
           class="bg-base/95 fixed bottom-4 left-4 z-dropdown flex items-center gap-1.5 border border-base rounded-full px-3 py-2 text-xs color-base shadow-lg backdrop-blur-sm transition-colors hover:bg-active"
           :aria-label="$t('file.openFileTree')"
@@ -338,7 +386,7 @@ function refreshFromBanner() {
         </button>
 
         <!-- The sidebar sits at the viewport's left edge, outside the max-width column, so it doesn't narrow the diffs on wide screens. -->
-        <div ref="sidebarRow" class="flex">
+        <div ref="sidebarRow" class="flex" :aria-hidden="analysisOpen || undefined">
           <!-- The aside stretches to the full row height so its border does too; the content inside sticks. -->
           <aside v-if="showGroupSidebar" ref="sidebar" class="relative w-64 shrink-0 border-r border-base" :style="sidebarStyle">
             <div class="sticky top-[calc(var(--diffs-header-height)+10px)] max-h-[calc(100vh-var(--diffs-header-height)-20px)] overflow-auto py-3 pl-3 pr-2">
@@ -370,6 +418,13 @@ function refreshFromBanner() {
           </aside>
 
           <div class="mxa max-w-500 min-w-0 flex flex-auto flex-col gap-4">
+            <AnalysisStatusBar
+              v-if="AnalysisStatusBar && store?.llm"
+              class="mx-4 mt-3"
+              :store="store"
+              @open="openAnalysis"
+            />
+
             <section
               v-if="diff.description?.trim()"
               :id="descriptionId"
@@ -418,10 +473,10 @@ function refreshFromBanner() {
             <div v-if="showUpdateAnalysis" class="mb-4 flex flex-wrap items-center justify-between gap-3 border border-blue:20 rounded-lg bg-blue:10 bg-raised px-3 py-2 text-sm text-blue-700 dark:text-blue-400">
               <span>{{ $t('pr.analysisDirty', { n: dirtyCount }) }}</span>
               <div class="flex items-center gap-2">
-                <ActionButton size="sm" :variant="recommendFullReanalysis ? undefined : 'primary'" @click="store?.llm?.update()">
+                <ActionButton size="sm" :variant="recommendFullReanalysis ? undefined : 'primary'" @click="startIncrementalUpdate">
                   {{ $t('pr.updateAnalysis') }}
                 </ActionButton>
-                <ActionButton size="sm" :variant="recommendFullReanalysis ? 'primary' : undefined" @click="store?.llm?.reanalyze()">
+                <ActionButton size="sm" :variant="recommendFullReanalysis ? 'primary' : undefined" @click="startFullReanalysis">
                   {{ $t('pr.reanalyzeFull') }}
                 </ActionButton>
               </div>
@@ -453,6 +508,7 @@ function refreshFromBanner() {
           <!-- Last in the row so it docks at the right edge; when it floats instead it's out of the flow. -->
           <ChatWidget
             v-if="ChatWidget && store?.llm && store.aiResult"
+            v-show="!analysisOpen"
             v-model:open="chatDraft.open"
             v-model:quotes="chatDraft.quotes"
             :store="store"

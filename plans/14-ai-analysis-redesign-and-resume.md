@@ -1,6 +1,6 @@
 # Plan 14 / RFC：AI 分析独立全页视图重新设计与断点重续
 
-状态：**已确认（待实施）**。基于 Plan 06（Agent 分析与问答）、Plan 11（本地 Agent CLI）、Plan 12（MyGo 桌面端与 ACP 协议）与 Plan 13（Hunk 级分组与增量更新）。
+状态：**已实施**。基于 Plan 06（Agent 分析与问答）、Plan 11（本地 Agent CLI）、Plan 12（MyGo 桌面端与 ACP 协议）与 Plan 13（Hunk 级分组与增量更新）。
 
 ---
 
@@ -43,13 +43,13 @@
 
 ### 已确认的核心决策
 
-| 主题 | 决策 |
-| :--- | :--- |
-| 页面形态 | **独立全页视图**（`AnalysisWorkspace.vue`），保留顶部 `DiffsHeader`，可在 Diff 视图与分析视图间自由往返；返回 Diff 时以紧凑顶部状态条显示后台进度或待续断点 |
-| 续跑前干预 | **先不做**暂停后补充用户指令（Steering）或续跑前临时切换模型；聚焦“从断点继续 / 从头重跑 / 清除断点”核心闭环 |
-| 并发模型 | **允许并行**：不同 Diff（不同 `cacheKey`）可同时在后台运行各自的分析任务，互不阻塞、互不抢占 |
-| 断点存储 | 独立 `unstorage` 前缀 `analysis-checkpoint:{diffKey}`（新建 `AnalysisCheckpoints` 仓库），绝不随每步落盘重写数 MB 的 `pr-body:*` |
-| 分层边界 | `packages/core` 保持无框架/无 DOM/无 Vue 依赖；Go `packages/desktop` 仅做协议传输、沙箱与会话生命周期管理；视图组件继续只依赖 `DiffsStore` |
+| 主题       | 决策                                                                                                                                                        |
+| :--------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 页面形态   | **独立全页视图**（`AnalysisWorkspace.vue`），保留顶部 `DiffsHeader`，可在 Diff 视图与分析视图间自由往返；返回 Diff 时以紧凑顶部状态条显示后台进度或待续断点 |
+| 续跑前干预 | **先不做**暂停后补充用户指令（Steering）或续跑前临时切换模型；聚焦“从断点继续 / 从头重跑 / 清除断点”核心闭环                                                |
+| 并发模型   | **允许并行**：不同 Diff（不同 `cacheKey`）可同时在后台运行各自的分析任务，互不阻塞、互不抢占                                                                |
+| 断点存储   | 独立 `unstorage` 前缀 `analysis-checkpoint:{diffKey}`（新建 `AnalysisCheckpoints` 仓库），绝不随每步落盘重写数 MB 的 `pr-body:*`                            |
+| 分层边界   | `packages/core` 保持无框架/无 DOM/无 Vue 依赖；Go `packages/desktop` 仅做协议传输、沙箱与会话生命周期管理；视图组件继续只依赖 `DiffsStore`                  |
 
 ### 非目标（Non-Goals）
 
@@ -121,6 +121,7 @@
 ### 3.3 高保真结构化时间线与协议修复
 
 拆出专用组件组替代 `ChatMessage.vue` 在分析页的复用：
+
 - `AnalysisWorkspace.vue`：全页容器、顶部栏、阶段步进、主/侧双栏与底部操作栏。
 - `AnalysisStatusBar.vue`：返回 Diff 视图后的顶部实时状态/待续断点条。
 - `AnalysisTimeline.vue`：将 `AgentMessage[]` + 实时运行态规整为有序时间线项（`TimelineItem`），统一处理自动吸附底部与“回到底部”按钮。
@@ -261,6 +262,7 @@ export type AnalysisCheckpoint = v.InferOutput<typeof AnalysisCheckpointSchema>
 ```
 
 #### 落盘时机
+
 1. 会话初始化获得 `agent.id` 后立即写盘；
 2. 每次 `turn_end` / `tool_execution_end` 按 500ms 节流写盘；
 3. 用户点击“暂停并保存断点”或发生未捕获错误时立即同步写盘；
@@ -268,29 +270,34 @@ export type AnalysisCheckpoint = v.InferOutput<typeof AnalysisCheckpointSchema>
 
 ### 4.3 三大执行后端的断点恢复机制
 
-| 执行后端 | 恢复机制 | 上下文保真度 | 降级路径 |
-| :--- | :--- | :--- | :--- |
-| **Browser (`pi-agent-core`)** | 清洗 `messages` 边界 + 还原 `AnalysisLedger` + 调用 `@earendil-works/pi-agent-core` 原生 `runAgentLoopContinue` | **100% 无损**（完整历史、已读文件集合 `readPaths`、Prompt Cache 延续） | 若触达 `MAX_TURNS` 中断，恢复时自动追加 `+4` 步预算并引导提交 |
-| **Desktop ACP (`acp-runner` + Go)** | ① 暂停后进程仍 `live`：直接沿原会话发送续跑提示；<br>② 应用重启/进程已回收：调用 `Open({ sessionId })` 触发 ACP `session/load` | **Tier 1：ACP 原生完整恢复** | **Tier 2：轨迹摘要冷恢复**（Agent 不支持 `LoadSession` 或会话过期时，新开会话并注入已读文件列表、关键思考/发现摘要及 `pendingFix`） |
-| **Local CLI (`claude`/`codex`/`opencode`/`pi`)** | 新增 `{ kind: 'session' }` 流事件提前上报 ID；续跑时传 `--resume` / `exec resume` / `--session` 并重建 `patchPath` | **Tier 1：CLI 原生会话恢复** | CLI 返回 `AGENT_SESSION_LOST` 时自动降级为 Tier 2 轨迹摘要冷恢复 |
+| 执行后端                                         | 恢复机制                                                                                                                       | 上下文保真度                                                           | 降级路径                                                                                                                            |
+| :----------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
+| **Browser (`pi-agent-core`)**                    | 清洗 `messages` 边界 + 还原 `AnalysisLedger` + 调用 `@earendil-works/pi-agent-core` 原生 `runAgentLoopContinue`                | **100% 无损**（完整历史、已读文件集合 `readPaths`、Prompt Cache 延续） | 若触达 `MAX_TURNS` 中断，恢复时自动追加 `+4` 步预算并引导提交                                                                       |
+| **Desktop ACP (`acp-runner` + Go)**              | ① 暂停后进程仍 `live`：直接沿原会话发送续跑提示；<br>② 应用重启/进程已回收：调用 `Open({ sessionId })` 触发 ACP `session/load` | **Tier 1：ACP 原生完整恢复**                                           | **Tier 2：轨迹摘要冷恢复**（Agent 不支持 `LoadSession` 或会话过期时，新开会话并注入已读文件列表、关键思考/发现摘要及 `pendingFix`） |
+| **Local CLI (`claude`/`codex`/`opencode`/`pi`)** | 新增 `{ kind: 'session' }` 流事件提前上报 ID；续跑时传 `--resume` / `exec resume` / `--session` 并重建 `patchPath`             | **Tier 1：CLI 原生会话恢复**                                           | CLI 返回 `AGENT_SESSION_LOST` 时自动降级为 Tier 2 轨迹摘要冷恢复                                                                    |
 
 #### 关键细节 1：`pi-agent-core` 恢复前消息边界清洗（`sanitizeMessagesForResume`）
+
 `runAgentLoopContinue` 要求上下文最后一条消息经 `convertToLlm` 后必须为 `user` 或 `toolResult`，且不得存在未配对的悬挂 `toolCall`：
+
 1. **流式文本/思考中途打断**：丢弃尾部未完成的 `assistant` 消息（`stopReason === 'pending' | 'aborted' | 'error'` 且无已执行工具）；若此时尾部已是 `user`/`toolResult`，直接 `runAgentLoopContinue`。
 2. **工具执行中途打断**：检查尾部 `assistant` 消息中的全部 `toolCall.id`，对尚未产生 `toolResult` 的调用补齐合成结果：`{ role: 'toolResult', isError: true, content: [{ type: 'text', text: 'Interrupted before tool completed. Call this tool again if still needed.' }] }`，确保满足 Anthropic/OpenAI 严格配对校验。
 3. **尾部为完整 `assistant` 纯文本（未调 `submit_grouping`）**：追加一条简短 `user` 续跑消息：`"Resume your analysis from where you left off. Do not re-read files already shown above. Call submit_grouping when ready."`（delta 模式为 `submit_delta`）。
 4. **账本还原**：以 `checkpoint.ledger` 初始化 `AnalysisLedger`（恢复 `readPaths`、`charsRead`、`turn`、`submitAttempts`），已读路径再次被请求时命中 `(already shown above)`，避免重复消耗读取预算。
 
 #### 关键细节 2：ACP 会话保留与 `live` 续跑
+
 - `acp-runner.ts` 在 `bridge.acp.open()` 返回后**立即**执行 `live.set(opened.sessionId, opened)` 并回调 `onCheckpoint({ agent: sessionRef(opened) })`，不再等到 turn 结束。
 - 用户点击“暂停”调用 `bridge.acp.cancel(opened.runId)` 时，只要进程未退出，不删除 `live` 映射；用户再次点击“从断点继续”时直接复用存活进程发送续跑提示，零冷启动开销。
 - 若中断发生在 `checkAnswer` / `checkDeltaAnswer` 校验失败处，断点保存 `pendingFix`，续跑时直接向该会话发送 `pendingFix`，无需重读补丁。
 
 #### 关键细节 3：CLI 会话提前上报与补丁重建
+
 - `packages/core/src/local-rpc.ts` 的 `AgentStreamEventSchema` 新增 `{ kind: 'session', agent: AgentSessionRef }`；`packages/cli/src/agents/run.ts` 在收到底层 CLI 的第一个 `session` 事件时立刻向流中发出，避免中途取消导致 session ID 丢失。
 - `LOCAL_RPC.agentAnalyze` 扩展可选 `resume` 字段（`{ agent?: AgentSessionRef, prompt?: string, fallbackSummary?: string }`）；CLI 侧续跑前重新写入最新的 `patchPath`，并在续跑 Prompt 中指明当前补丁路径（防止旧临时补丁已被清理）。
 
 #### 关键细节 4：Diff 漂移检测（恢复前一致性检查）
+
 恢复前比对 `checkpoint.headSha` 与当前 `diff.head?.sha` 及 `fileShas`，计算结构化 `CheckpointDrift`：
 
 ```ts

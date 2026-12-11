@@ -1,7 +1,9 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
+import type { AnalysisCheckpoint, AnalysisPhase, AnalysisPlanEntry, AnalysisUsage } from '@pulls.review/core/cache'
+import type { CheckpointDrift } from '@pulls.review/core/llm'
 import type { CommentThread, DiffsPayload, DirtySet, GroupedResult, GroupSource, PendingReview, ReviewDraftTarget, ReviewSummary, ReviewVerdict } from '@pulls.review/core/types'
 import type { ResolvedSlice } from '../components/diff/group-utils'
-import type { DiffsStore, DiffsStoreReviews, DiffsStoreShared, LlmProgress, SharedAnalysisCandidate } from './types'
+import type { AnalysisRunState, DiffsStore, DiffsStoreReviews, DiffsStoreShared, LlmProgress, SharedAnalysisCandidate } from './types'
 import { computed, reactive, ref, shallowRef } from 'vue'
 import { EMPTY_DIRTY, resolveGroups } from '../components/diff/group-utils'
 
@@ -143,6 +145,24 @@ export function createMockSharedStore(input: MockSharedInput, applyResult: (resu
   }) as DiffsStoreShared
 }
 
+function inferMockRunState(input: {
+  llmRunState?: AnalysisRunState
+  isAnalyzing?: boolean
+  llmError?: Error
+  llmCheckpoint?: AnalysisCheckpoint
+  grouped?: GroupedResult
+}): AnalysisRunState {
+  if (input.llmRunState)
+    return input.llmRunState
+  if (input.isAnalyzing)
+    return 'running'
+  if (input.llmError)
+    return 'failed'
+  if (input.llmCheckpoint)
+    return 'paused'
+  return input.grouped?.source === 'llm' ? 'completed' : 'idle'
+}
+
 /**
  * In-memory `DiffsStore` for Storybook stories and tests: same interface as
  * `createDiffsStore`, but never touches cache/network/providers/adapters. `load`/
@@ -165,6 +185,17 @@ export function createMockDiffsStore(input: {
   isSetup?: boolean
   llm?: boolean
   isAnalyzing?: boolean
+  llmRunState?: AnalysisRunState
+  llmPhase?: AnalysisPhase
+  llmMode?: 'full' | 'delta'
+  llmResumed?: boolean
+  llmStep?: number
+  llmElapsedMs?: number
+  llmPlan?: AnalysisPlanEntry[]
+  llmUsage?: AnalysisUsage
+  llmModelStamp?: string
+  llmCheckpoint?: AnalysisCheckpoint
+  llmResumeDrift?: CheckpointDrift
   llmProgress?: LlmProgress
   llmTranscript?: AgentMessage[]
   llmError?: Error
@@ -196,9 +227,22 @@ export function createMockDiffsStore(input: {
   const changedSinceReviewed = ref(new Set(input.changedSinceReviewed ?? []))
   const analyzeMode = ref<GroupSource>(grouped.value?.source ?? (llmEnabled ? 'llm' : 'rule-based'))
   const isAnalyzing = ref(input.isAnalyzing ?? false)
+  const llmRunState = ref<AnalysisRunState>(inferMockRunState(input))
+  const llmPhase = ref<AnalysisPhase | undefined>(input.llmPhase ?? (input.isAnalyzing ? 'exploring' : undefined))
+  const llmMode = ref<'full' | 'delta'>(input.llmMode ?? 'full')
+  const llmResumed = ref(input.llmResumed ?? false)
+  const llmStep = ref(input.llmStep ?? input.llmProgress?.step ?? 0)
+  const llmElapsedMs = ref(input.llmElapsedMs ?? 0)
+  const llmPlan = ref<AnalysisPlanEntry[]>(input.llmPlan ?? [])
+  const llmUsage = ref<AnalysisUsage | undefined>(input.llmUsage)
+  const llmModelStamp = ref<string | undefined>(input.llmModelStamp ?? grouped.value?.model)
+  const llmCheckpoint = ref<AnalysisCheckpoint | undefined>(input.llmCheckpoint)
+  const llmResumeDrift = ref<CheckpointDrift | undefined>(input.llmResumeDrift)
   const llmProgress = ref(input.llmProgress)
   const llmTranscript = shallowRef(input.llmTranscript ?? [])
   const llmError = ref(input.llmError)
+  const canResume = computed(() => !isAnalyzing.value && llmCheckpoint.value !== undefined && (llmRunState.value === 'paused' || llmRunState.value === 'failed'))
+  const hasTrace = computed(() => isAnalyzing.value || llmCheckpoint.value !== undefined || llmTranscript.value.length > 0 || llmError.value !== undefined)
   const hasAiResult = ref(grouped.value?.source === 'llm')
   const isSetup = computed(() => input.isSetup ?? true)
   const aiResult = computed(() => hasAiResult.value ? grouped.value : undefined)
@@ -255,15 +299,38 @@ export function createMockDiffsStore(input: {
 
   async function reanalyze() {
     llmError.value = undefined
+    llmCheckpoint.value = undefined
+    llmRunState.value = 'completed'
     hasAiResult.value = true
     analyzeMode.value = 'llm'
   }
 
   const update = reanalyze
 
+  async function pause() {
+    isAnalyzing.value = false
+    llmRunState.value = 'paused'
+    llmProgress.value = undefined
+  }
+
+  async function resume() {
+    llmError.value = undefined
+    llmRunState.value = 'completed'
+    llmCheckpoint.value = undefined
+    hasAiResult.value = true
+    analyzeMode.value = 'llm'
+  }
+
+  async function discardCheckpoint() {
+    llmCheckpoint.value = undefined
+    llmError.value = undefined
+    llmRunState.value = hasAiResult.value ? 'completed' : 'idle'
+  }
+
   function abort() {
     isAnalyzing.value = false
     llmProgress.value = undefined
+    llmRunState.value = hasAiResult.value ? 'completed' : 'idle'
   }
 
   const ui = reactive({
@@ -291,11 +358,27 @@ export function createMockDiffsStore(input: {
       ? reactive({
           isSetup,
           isAnalyzing,
+          runState: llmRunState,
+          phase: llmPhase,
+          mode: llmMode,
+          isResumed: llmResumed,
+          step: llmStep,
+          elapsedMs: llmElapsedMs,
+          plan: llmPlan,
+          usage: llmUsage,
+          modelStamp: llmModelStamp,
+          checkpoint: llmCheckpoint,
+          canResume,
+          resumeDrift: llmResumeDrift,
+          hasTrace,
           progress: llmProgress,
           transcript: llmTranscript,
           error: llmError,
           reanalyze,
           update,
+          pause,
+          resume,
+          discardCheckpoint,
           abort,
           chat,
         })

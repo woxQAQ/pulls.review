@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import type { DiffsStore } from '../../stores/types'
 import ActionButton from '@antfu/design/components/Action/ActionButton.vue'
-import { computed, ref } from 'vue'
+import ActionIconButton from '@antfu/design/components/Action/ActionIconButton.vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { openSettings } from '../../state/settingsModal'
-import AnalyzeStatusModal from './AnalyzeStatusModal.vue'
 
 const props = defineProps<{
   store: DiffsStore
   document?: Document | ShadowRoot
+  analysisOpen?: boolean
+}>()
+
+const emit = defineEmits<{
+  openAnalysis: []
 }>()
 
 const { t } = useI18n()
@@ -16,13 +21,15 @@ const { t } = useI18n()
 // Only rendered when `store.llm` is set - `DiffsHeader` gates on it.
 const llm = computed(() => props.store.llm!)
 const hasAiResult = computed(() => props.store.aiResult !== undefined)
-// Running or failed: the button opens the status dialog instead of starting a run.
-const hasStatus = computed(() => llm.value.isAnalyzing || llm.value.error !== undefined)
-const statusOpen = ref(false)
+// Running, paused/resumable, or failed: clicking opens the dedicated full-page analysis view.
+const hasActiveStatus = computed(() => llm.value.isAnalyzing || llm.value.canResume || llm.value.error !== undefined)
+const canViewTrace = computed(() => !hasActiveStatus.value && llm.value.hasTrace && hasAiResult.value)
 
 const icon = computed(() => {
   if (llm.value.isAnalyzing)
     return 'i-ph:spinner-duotone animate-spin'
+  if (llm.value.canResume)
+    return 'i-ph:play-circle-duotone text-amber-600 dark:text-amber-400'
   if (llm.value.error)
     return `i-ph:warning-circle-duotone ${hasAiResult.value ? 'text-red-500' : 'text-red-100'}`
   return 'i-ph:sparkle-duotone'
@@ -31,6 +38,8 @@ const icon = computed(() => {
 const label = computed(() => {
   if (llm.value.isAnalyzing)
     return t('analyze.analyzing')
+  if (llm.value.canResume)
+    return t('analyze.resume')
   if (llm.value.error)
     return t('analyze.failed')
   return hasAiResult.value ? t('analyze.reanalyze') : t('analyze.withAi')
@@ -39,16 +48,17 @@ const label = computed(() => {
 const title = computed(() => {
   if (llm.value.isAnalyzing)
     return llm.value.progress?.message ?? t('analyze.analyzing')
+  if (llm.value.canResume)
+    return t('analyze.pausedBanner', { step: llm.value.step })
   if (llm.value.error)
     return t('analyze.failedTitle', { message: llm.value.error.message })
   return undefined
 })
 
 function onClick() {
-  if (hasStatus.value)
-    statusOpen.value = true
-  else
-    llm.value.reanalyze()
+  emit('openAnalysis')
+  if (!hasActiveStatus.value)
+    void llm.value.reanalyze()
 }
 </script>
 
@@ -63,16 +73,24 @@ function onClick() {
   >
     {{ $t('analyze.setupKeys') }}
   </ActionButton>
-  <ActionButton
-    v-else-if="!hasAiResult || hasStatus || store.analyzeMode !== 'rule-based'"
-    class="shrink-0 text-xs"
-    :variant="hasAiResult ? 'text' : 'primary'"
-    :icon="icon"
-    :title="title"
-    @click="onClick"
-  >
-    {{ label }}
-  </ActionButton>
-
-  <AnalyzeStatusModal :open="statusOpen && hasStatus" :store="store" :document="document" @update:open="statusOpen = $event" />
+  <div v-else class="flex shrink-0 items-center gap-1">
+    <ActionButton
+      v-if="!hasAiResult || hasActiveStatus || store.analyzeMode !== 'rule-based'"
+      class="shrink-0 text-xs"
+      :variant="hasAiResult && !llm.canResume ? 'text' : 'primary'"
+      :icon="icon"
+      :title="title"
+      @click="onClick"
+    >
+      {{ label }}
+    </ActionButton>
+    <ActionIconButton
+      v-if="canViewTrace && !analysisOpen"
+      compact
+      icon="i-ph:clock-counter-clockwise-duotone"
+      :label="$t('analyze.viewTrace')"
+      :tooltip="$t('analyze.viewTrace')"
+      @click="emit('openAnalysis')"
+    />
+  </div>
 </template>

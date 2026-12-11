@@ -45,6 +45,14 @@ async function chat({ diff, session, text, signal, onMessages, onGroupingUpdate 
 /** Runs core's pi loop in this browser, with the model and language from Settings. */
 export const browserLlmRunner: LlmRunner = {
   isSetup: () => import.meta.env.PR_LLM && resolveModel(settings.value.llm) !== undefined,
+  describeChoice() {
+    if (!import.meta.env.PR_LLM)
+      return undefined
+    const resolved = resolveModel(settings.value.llm)
+    if (!resolved)
+      return undefined
+    return { runnerKind: 'browser', modelStamp: `${resolved.model.provider}/${resolved.model.id}` }
+  },
   async analyze(diff, options) {
     if (!import.meta.env.PR_LLM)
       throw new Error(NOT_COMPILED_MESSAGE)

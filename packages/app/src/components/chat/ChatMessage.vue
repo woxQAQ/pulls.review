@@ -5,6 +5,7 @@ import ActionButton from '@antfu/design/components/Action/ActionButton.vue'
 import { Markdown } from '@comark/vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import AnalysisThinkingBlock from '../diff/AnalysisThinkingBlock.vue'
 
 const props = defineProps<{
   message: AgentMessage
@@ -42,9 +43,12 @@ function toolCallLabel(call: ToolCall) {
   }
   if (call.name === 'update_grouping')
     return t('chat.updatingGrouping')
-  if (call.name === 'submit_grouping')
+  if (call.name === 'submit_grouping' || call.name === 'submit_delta')
     return t('chat.submittingGrouping')
-  return call.name
+  const title = typeof call.arguments?.title === 'string' && call.arguments.title.trim() ? call.arguments.title.trim() : ''
+  const preview = typeof call.arguments?.inputPreview === 'string' && call.arguments.inputPreview.trim() ? call.arguments.inputPreview.trim() : ''
+  const base = title || call.name || (typeof call.arguments?.kind === 'string' ? call.arguments.kind : '') || 'tool'
+  return preview && preview !== base ? `${base}: ${preview}` : base
 }
 </script>
 
@@ -57,12 +61,18 @@ function toolCallLabel(call: ToolCall) {
 
   <div v-else-if="message.role === 'assistant'" class="max-w-full flex flex-col items-start gap-1.5">
     <template v-for="(part, index) in message.content" :key="index">
-      <Suspense v-if="part.type === 'text' && part.text.trim()">
+      <AnalysisThinkingBlock
+        v-if="part.type === 'thinking' && part.thinking.trim()"
+        :text="part.thinking"
+        :streaming="message.stopReason === 'pending'"
+        class="self-stretch"
+      />
+      <Suspense v-else-if="part.type === 'text' && part.text.trim()">
         <Markdown :value="part.text" :streaming="message.stopReason === 'pending'" class="chat-markdown min-w-0 self-stretch" />
       </Suspense>
       <div v-else-if="part.type === 'toolCall'" class="flex items-center gap-1.5 text-xs op-mute">
-        <span class="i-ph:wrench-duotone" aria-hidden="true" />
-        {{ toolCallLabel(part) }}
+        <span class="i-ph:wrench-duotone shrink-0" aria-hidden="true" />
+        <span class="truncate">{{ toolCallLabel(part) }}</span>
       </div>
     </template>
     <div v-if="message.stopReason === 'error'" class="flex flex-wrap items-center gap-2 text-sm text-red-500">

@@ -4,6 +4,7 @@ import ActionIconButton from '@antfu/design/components/Action/ActionIconButton.v
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { useAppContext } from '../app-context'
 import { desktopBridge, errorMessage } from './bridge'
 import { activateProject, activeProjectID, pinProject, projects, projectsLoaded, removeProject } from './projects'
 
@@ -14,8 +15,10 @@ import { activateProject, activeProjectID, pinProject, projects, projectsLoaded,
  */
 const router = useRouter()
 const { t } = useI18n()
+const { analysisRuns } = useAppContext()
 const busy = ref(false)
 const error = ref<string>()
+const backgroundRunningCount = computed(() => analysisRuns?.runningCount() ?? 0)
 
 const rail = computed(() => projects.value)
 
@@ -64,6 +67,14 @@ async function forget(project: Project) {
     <aside class="bg-raised/40 sticky top-0 h-screen w-64 flex shrink-0 flex-col border-r border-base">
       <div class="flex items-center gap-2 px-3 py-3">
         <span class="text-sm font-medium">pulls.review</span>
+        <span
+          v-if="backgroundRunningCount > 0"
+          class="flex items-center gap-1 rounded-full bg-primary-500/15 px-1.5 py-0.5 text-[11px] text-primary-600 dark:text-primary-400"
+          :title="$t('analyze.runningBackground', { n: backgroundRunningCount }, backgroundRunningCount)"
+        >
+          <span class="i-ph:spinner-duotone animate-spin text-xs" aria-hidden="true" />
+          <span class="font-mono">{{ backgroundRunningCount }}</span>
+        </span>
         <span class="flex-1" />
         <ActionIconButton
           icon="i-ph:folder-plus-duotone"

@@ -174,6 +174,12 @@ export interface OpenedSession {
   models: AgentModel[];
 }
 
+/** PlanEntry is one step of an agent's execution plan with its current status. */
+export interface PlanEntry {
+  content: string;
+  status?: string;
+}
+
 /** Project is one registered repository, as the project rail shows it. */
 export interface Project {
   /**
@@ -270,6 +276,8 @@ export interface StreamUpdate {
   tool?: ToolUpdate;
   /** Entries are a plan's steps, in order. */
   entries?: string[];
+  /** Plan carries structured plan entries with status alongside Entries. */
+  plan?: PlanEntry[];
 }
 
 /** ToolUpdate is one tool call, as the transcript shows it. */
@@ -281,6 +289,12 @@ export interface ToolUpdate {
   status: string;
   /** Paths are the files the call touches, for the "reading" progress line. */
   paths: string[];
+  /** InputPreview summarizes rawInput (command, file path, search pattern, or compact JSON). */
+  inputPreview?: string;
+  /** OutputPreview summarizes the tool's output content or rawOutput when available. */
+  outputPreview?: string;
+  /** Error carries the failure summary when Status is "failed". */
+  error?: string;
 }
 
 /** Worktree is one checkout of a repository (`git worktree list`). */

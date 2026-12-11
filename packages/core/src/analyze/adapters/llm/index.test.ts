@@ -310,4 +310,54 @@ describe('reconcile', () => {
       children: [{ fileNotes: [{ path: 'b.ts', text: 'Covers the edge case.' }] }],
     })
   })
+
+  it('resumes from a saved checkpoint via runAgentLoopContinue without re-reading already-read files', async () => {
+    const diff = diffWithFiles(file('a.ts'), file('b.ts'))
+    const snapshots: Partial<import('../../../cache/schema').AnalysisCheckpoint>[] = []
+    const controller = new AbortController()
+
+    // First run reads a.ts, then fails with an error before submitting.
+    faux.setResponses([
+      read('a.ts'),
+      fauxAssistantMessage([], { stopReason: 'error', errorMessage: '429 Too Many Requests' }),
+    ])
+    await expect(analyze(diff, {
+      signal: controller.signal,
+      onCheckpoint: patch => snapshots.push(patch),
+    })).rejects.toThrow('429 Too Many Requests')
+
+    const last = snapshots.at(-1)!
+    expect(last.ledger?.readPaths).toEqual(['a.ts'])
+    expect(last.messages?.length).toBeGreaterThan(2)
+
+    // Resume from checkpoint: asking for a.ts again gets "(already shown above)", then submits.
+    faux.setResponses([read('a.ts'), submit(oneGroup('a.ts', 'b.ts'))])
+    const { result, transcript } = await analyze(diff, {
+      resume: {
+        checkpoint: {
+          version: 1,
+          diffKey: 'github:o/r#1',
+          headSha: '',
+          fileShas: { 'a.ts': 'a.ts', 'b.ts': 'b.ts' },
+          mode: 'full',
+          locale: 'en',
+          runnerKind: 'browser',
+          modelStamp: 'faux/test',
+          status: 'failed',
+          phase: 'exploring',
+          step: last.step ?? 1,
+          startedAt: 0,
+          updatedAt: 1,
+          elapsedMs: 1,
+          messages: last.messages!,
+          ledger: last.ledger,
+        },
+      },
+    })
+
+    expect(result.groups[0]?.filePaths).toEqual(['a.ts', 'b.ts'])
+    const toolResults = transcript.filter(message => message.role === 'toolResult')
+    const repeatedRead = toolResults[1] as { content: { type: string, text?: string }[] }
+    expect(repeatedRead.content[0]?.text).toContain('already shown above')
+  })
 })

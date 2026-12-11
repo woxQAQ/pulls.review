@@ -2,6 +2,7 @@ import type { Storage } from 'unstorage'
 import type { GroupedResult } from '../types/analyze'
 import type { ReviewData } from '../types/comment-threads'
 import type { DiffsPayload, FileChange } from '../types/diff'
+import type { AnalysisCheckpoints } from './analysis-checkpoints'
 import type { ReviewMarks } from './review-marks'
 import type { LlmSession, PersistedGroupSource, PrCacheBody, PrCacheEntry, PrCacheMeta } from './schema'
 import * as v from 'valibot'
@@ -77,7 +78,7 @@ function join(meta: PrCacheMeta, body: PrCacheBody): PrCacheEntry {
  * time, so overlapping read-modify-writes (a review refetch next to a shared-result
  * load) can't drop each other's changes.
  */
-export function createDiffCache(storage: Storage, reviewMarks: ReviewMarks, budget: CacheBudget = {}): DiffCache {
+export function createDiffCache(storage: Storage, reviewMarks: ReviewMarks, budget: CacheBudget = {}, analysisCheckpoints?: AnalysisCheckpoints): DiffCache {
   const maxBytes = budget.maxBytes ?? DEFAULT_MAX_BUDGET_BYTES
   const maxEntries = budget.maxEntries ?? DEFAULT_MAX_ENTRY_COUNT
   const queues = new Map<string, Promise<unknown>>()
@@ -174,6 +175,8 @@ export function createDiffCache(storage: Storage, reviewMarks: ReviewMarks, budg
       ? await collectHunkHashes(kept)
       : undefined
     await reviewMarks.prune(new Set(kept.flatMap(meta => meta.fileShas)), hunkHashes)
+    if (analysisCheckpoints)
+      await analysisCheckpoints.prune(new Set(kept.map(meta => meta.key)))
   }
 
   /** Every hunk fingerprint a kept entry still references, from its diff and its analyses' snapshots. */

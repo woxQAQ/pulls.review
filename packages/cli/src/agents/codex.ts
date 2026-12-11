@@ -40,8 +40,9 @@ function itemEvents(line: Extract<v.InferOutput<typeof Line>, { item: unknown }>
   if (item.type !== 'command_execution') {
     if (line.type !== 'item.completed')
       return []
-    if (item.type === 'agent_message')
-      state.lastText = item.text
+    if (item.type === 'reasoning')
+      return [{ kind: 'message', message: assistantMessage('codex', state.model, [{ type: 'thinking', thinking: item.text }]) }]
+    state.lastText = item.text
     return [{ kind: 'message', message: assistantMessage('codex', state.model, [{ type: 'text', text: item.text }]) }]
   }
   const events: AgentCliEvent[] = []

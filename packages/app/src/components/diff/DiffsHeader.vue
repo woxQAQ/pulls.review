@@ -38,11 +38,15 @@ const props = defineProps<{
   descriptionVisible?: boolean
   /** Present when the diff has several commits; `selected` means one of them is being read on its own. */
   commitNav?: CommitNav
+  /** True when the dedicated full-page AI analysis workspace is active. */
+  analysisOpen?: boolean
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   selectDescription: []
   openFiles: []
+  openAnalysis: []
+  closeAnalysis: []
 }>()
 
 const { t } = useI18n()
@@ -88,6 +92,8 @@ const stickyEl = computed(() => isWide.value ? headerEl.value : mobileBarEl.valu
 defineExpose({ stickyEl })
 
 function scrollToGroup(key: string) {
+  if (props.analysisOpen)
+    emit('closeAnalysis')
   scrollToElement((props.document ?? document).getElementById(`group-${key}`))
 }
 
@@ -201,7 +207,7 @@ watch(() => props.descriptionVisible ? 'description' : props.groupsVisable[0], (
           <span class="i-ph:warning-circle-duotone shrink-0" aria-hidden="true" />
           {{ $t('share.staleTitle') }}
         </span>
-        <DiffAnalyzeButton v-if="store.llm" :store="store" :document="document" />
+        <DiffAnalyzeButton v-if="store.llm" :store="store" :document="document" :analysis-open="analysisOpen" @open-analysis="emit('openAnalysis')" />
         <DiffShareButton v-if="canShareResult" :store="store" :document="document" />
         <DiffPrMeta v-if="showGroupSidebar" class="ml-auto" :store="store" :document="document" />
       </div>
@@ -223,7 +229,7 @@ watch(() => props.descriptionVisible ? 'description' : props.groupsVisable[0], (
   </header>
 
   <nav
-    v-if="!isWide"
+    v-if="!isWide && !analysisOpen"
     ref="mobileBarEl"
     class="bg-base/95 sticky left-0 right-0 top-0 z-nav border-b border-base px-3 py-1.5 backdrop-blur-sm transition-shadow"
     :class="scrollY > 20 ? 'shadow-sm' : ''"

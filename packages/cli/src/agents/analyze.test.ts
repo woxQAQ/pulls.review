@@ -151,7 +151,7 @@ describe('runAgentAnalysis', () => {
     expect(call!.stdin).toContain('---MANIFEST---')
     expect(realpathSync(call!.cwd)).toBe(realpathSync(dir))
 
-    expect(kinds()).toEqual(['messages', 'progress', 'messages', 'progress', 'messages', 'messages', 'progress', 'progress', 'result', 'end'])
+    expect(kinds()).toEqual(['messages', 'progress', 'session', 'messages', 'progress', 'messages', 'messages', 'progress', 'progress', 'result', 'end'])
     expect(events.filter(event => event.kind === 'progress').map(event => event.progress)).toEqual([
       { step: 1, kind: 'thinking' },
       { step: 1, kind: 'reading', paths: ['b.test.ts'] },
@@ -162,6 +162,43 @@ describe('runAgentAnalysis', () => {
     expect(transcript.map(message => message.role)).toEqual(['system', 'user', 'assistant', 'toolResult', 'assistant'])
     expect(result()).toMatchObject({ source: 'llm', model: 'claude/claude-sonnet-4-5', locale: 'en', groups: [{ key: 'thing', filePaths: ['a.ts', 'b.test.ts'] }] })
     expect(events.at(-1)).toEqual({ kind: 'end', stopReason: 'done', agent: { agent: 'claude', id: 'sess-claude-1', model: 'claude-sonnet-4-5' } })
+  })
+
+  it('resumes an existing CLI session directly when resume.agent matches', async () => {
+    fake.replay('claude-analysis.jsonl')
+
+    await runAgentAnalysis({
+      ...options(),
+      cli: claude,
+      resume: {
+        agent: { agent: 'claude', id: 'sess-prior-1' },
+        prompt: 'Continue from checkpoint.',
+      },
+    })
+
+    const [call] = fake.calls()
+    expect(call!.args).toEqual(expect.arrayContaining(['--resume', 'sess-prior-1']))
+    expect(call!.stdin).toContain('Continue from checkpoint.')
+  })
+
+  it('falls back to Tier 2 summary prompt when the resumed CLI session is lost', async () => {
+    fake.replay('codex-session-lost.jsonl', 'codex-analysis.jsonl')
+
+    await runAgentAnalysis({
+      ...options(),
+      cli: agents.codex,
+      resume: {
+        agent: { agent: 'codex', id: 'sess-expired' },
+        prompt: 'Continue from checkpoint.',
+        fallbackPrompt: 'Summary fallback prompt.',
+      },
+    })
+
+    const calls = fake.calls()
+    expect(calls).toHaveLength(2)
+    expect(calls[0]!.args).toContain('resume')
+    expect(calls[1]!.args).not.toContain('resume')
+    expect(calls[1]!.stdin).toContain('Summary fallback prompt.')
   })
 
   it('asks once more, in the same session, when the grouping misses a path', async () => {

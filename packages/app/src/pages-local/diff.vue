@@ -17,11 +17,11 @@ const props = defineProps<{ page: LocalPage }>()
 
 // Only `installLocal` registers this page, after providing the RPC client.
 const rpc = inject(localRpcKey)!
-const { cache, llm } = useAppContext()
+const { cache, llm, analysisRuns } = useAppContext()
 
 // Read once: another page is another path, which remounts this one.
-const parent = createDiffsStore(createRpcSource(rpc, targetFor(props.page, rpc)), { cache, llm })
-const { store, commitNav, selected } = useCommitView(parent, sha => createRpcSource(rpc, Promise.resolve(sha)), { cache, llm })
+const parent = createDiffsStore(createRpcSource(rpc, targetFor(props.page, rpc)), { cache, llm, analysisRuns })
+const { store, commitNav, selected } = useCommitView(parent, sha => createRpcSource(rpc, Promise.resolve(sha)), { cache, llm, analysisRuns })
 
 useDocumentTitle(() => store.value.diff?.title ?? routeForPage(props.page))
 

@@ -5,6 +5,7 @@ import type { LlmRunner } from '../analyze/llm-runner'
 import type { LocalAgents } from '../analyze/local-agents'
 import type { LocalRpc } from './connection'
 import { diagnostics } from '@pulls.review/core/diagnostics'
+import { buildAnalysisPrompt, buildDeltaPrompt, buildFallbackResumePrompt, buildSessionContinuePrompt } from '@pulls.review/core/llm'
 import { AGENT_SESSION_LOST, AgentStreamEventSchema, LOCAL_AGENT_CHANNEL, LOCAL_RPC, LocalAgentInfoSchema } from '@pulls.review/core/local-rpc'
 import * as v from 'valibot'
 import { ref } from 'vue'
@@ -23,7 +24,7 @@ function ended(end: Extract<AgentStreamEvent, { kind: 'end' }>, collected: Colle
     throw new DOMException('Aborted', 'AbortError')
   if (end.stopReason === 'error')
     throw end.code === AGENT_SESSION_LOST ? diagnostics.agentSessionLost() : new Error(end.error)
-  return { ...collected, agent: end.agent }
+  return { ...collected, agent: end.agent ?? collected.agent }
 }
 
 /** The server's agent list, read once per page load. */
@@ -56,7 +57,9 @@ export function createAgentLlmRunner(rpc: LocalRpc, browser: LlmRunner): LlmRunn
       for await (const chunk of reader) {
         // The wire validates messages loosely (`local-rpc.ts`); they are the pi messages the server built.
         const event = v.parse(AgentStreamEventSchema, chunk) as AgentStreamEvent
-        if (event.kind === 'messages')
+        if (event.kind === 'session')
+          collected.agent = event.agent
+        else if (event.kind === 'messages')
           collected.messages = event.messages
         else if (event.kind === 'result')
           collected.result = event.result
@@ -75,21 +78,56 @@ export function createAgentLlmRunner(rpc: LocalRpc, browser: LlmRunner): LlmRunn
 
   return {
     isSetup: () => chosen() !== undefined || browser.isSetup(),
+    describeChoice() {
+      const choice = chosen()
+      if (choice)
+        return { runnerKind: 'cli', modelStamp: `${choice.agent}/${choice.model || 'default'}` }
+      return browser.describeChoice?.()
+    },
     async analyze(diff, options) {
       const choice = chosen()
       if (!choice)
         return browser.analyze(diff, options)
       const signal = options.signal ?? new AbortController().signal
-      const { streamId } = v.parse(v.object({ streamId: v.string() }), await rpc.call(LOCAL_RPC.agentAnalyze, { ...choice, diff, locale: settings.value.locale, base: options.incremental?.base }))
+      const locale = settings.value.locale
+      const base = options.incremental?.base
+      const resume = options.resume
+        ? {
+            agent: options.resume.checkpoint.agent,
+            prompt: buildSessionContinuePrompt({
+              pendingFix: options.resume.checkpoint.pendingFix,
+              driftNote: options.resume.driftNote,
+              isDelta: !!base,
+            }),
+            fallbackPrompt: buildFallbackResumePrompt(options.resume.checkpoint, {
+              basePrompt: base ? buildDeltaPrompt(diff, base, locale) : buildAnalysisPrompt(diff, locale),
+              driftNote: options.resume.driftNote,
+            }),
+          }
+        : undefined
+      const { streamId } = v.parse(
+        v.object({ streamId: v.string() }),
+        await rpc.call(LOCAL_RPC.agentAnalyze, { ...choice, diff, locale, base, resume }),
+      )
+      const priorMessages = options.resume?.checkpoint.messages ?? []
       const run = await follow(streamId, signal, (event) => {
-        if (event.kind === 'progress')
+        if (event.kind === 'session') {
+          options.onSession?.(event.agent)
+          options.onCheckpoint?.({ agent: event.agent })
+        }
+        else if (event.kind === 'progress') {
           options.onProgress?.(event.progress)
-        else if (event.kind === 'messages')
-          options.onTranscript?.(event.messages)
+        }
+        else if (event.kind === 'messages') {
+          const combined = priorMessages.length > 0 ? [...priorMessages, ...event.messages.slice(2)] : event.messages
+          options.onTranscript?.(combined)
+          options.onCheckpoint?.({ messages: combined })
+        }
       })
       if (!run.result)
         throw new Error('The agent run ended without a result.')
-      return { result: run.result, transcript: run.messages, agent: run.agent }
+      const finalMessages = priorMessages.length > 0 ? [...priorMessages, ...run.messages.slice(2)] : run.messages
+      return { result: run.result, transcript: finalMessages, agent: run.agent }
     },
     async chat(input) {
       const choice = chosen()

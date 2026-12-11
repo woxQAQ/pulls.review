@@ -35,7 +35,19 @@ export interface AgentRpcOptions {
 
 const agentName = v.picklist(LOCAL_AGENT_NAMES)
 const locale = v.picklist(LOCALES.map(entry => entry.code))
-const AnalyzeArgs = v.object({ agent: agentName, model: v.optional(v.string()), diff: DiffsPayloadSchema, locale, base: v.optional(GroupedResultSchema) })
+const ResumeArgs = v.object({
+  agent: v.optional(AgentSessionRefSchema),
+  prompt: v.optional(v.string()),
+  fallbackPrompt: v.optional(v.string()),
+})
+const AnalyzeArgs = v.object({
+  agent: agentName,
+  model: v.optional(v.string()),
+  diff: DiffsPayloadSchema,
+  locale,
+  base: v.optional(GroupedResultSchema),
+  resume: v.optional(ResumeArgs),
+})
 const ChatArgs = v.object({
   ...AnalyzeArgs.entries,
   session: v.object({ messages: v.array(v.looseObject({ role: v.string() })), chatStartIndex: v.number(), agent: v.optional(AgentSessionRefSchema) }),
@@ -68,6 +80,8 @@ export function agentRpcFunctions({ cwd, patchDir, channel }: AgentRpcOptions) {
           model: args.model || undefined,
           diff: args.diff,
           locale: args.locale,
+          base: args.base,
+          resume: args.resume,
           cwd: scratch ?? cwd,
           patchDir,
           emit: event => sink.write(event),

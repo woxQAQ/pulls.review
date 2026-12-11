@@ -1,9 +1,13 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
+import type { AnalysisCheckpoint, AnalysisPhase, AnalysisPlanEntry, AnalysisUsage } from '@pulls.review/core/cache'
+import type { CheckpointDrift } from '@pulls.review/core/llm'
 import type { CommentThread, DiffsPayload, DirtySet, FileChange, GroupedResult, GroupSource, PendingReview, ReviewDraftTarget, ReviewSummary, ReviewVerdict } from '@pulls.review/core/types'
 import type { ResolvedGroupWithChildren, ResolvedSlice } from '../components/diff/group-utils'
 
 /** A step of the running analysis, already worded in the UI language. */
 export interface LlmProgress { step: number, message: string }
+
+export type AnalysisRunState = 'idle' | 'running' | 'paused' | 'failed' | 'completed'
 
 /**
  * LLM-specific analysis operations, isolated behind `DiffsStore.llm` so components can
@@ -19,13 +23,33 @@ export interface DiffsStoreLlm {
   /** Whether a gateway token or vendor API key is configured (was `llmAvailable`). */
   readonly isSetup: boolean
   readonly isAnalyzing: boolean
+  readonly runState: AnalysisRunState
+  readonly phase: AnalysisPhase | undefined
+  readonly mode: 'full' | 'delta'
+  readonly isResumed: boolean
+  readonly step: number
+  readonly elapsedMs: number
+  readonly plan: AnalysisPlanEntry[]
+  readonly usage: AnalysisUsage | undefined
+  readonly modelStamp: string | undefined
+  readonly checkpoint: AnalysisCheckpoint | undefined
+  readonly canResume: boolean
+  readonly resumeDrift: CheckpointDrift | undefined
+  /** Whether any analysis trace (live, checkpoint, or completed session) exists to inspect. */
+  readonly hasTrace: boolean
   readonly progress: LlmProgress | undefined
-  /** The current (or last failed) run's messages, streamed live; `[]` before the first run. */
+  /** The current (or last failed/paused/completed) run's messages, streamed live; `[]` before the first run. */
   readonly transcript: AgentMessage[]
   readonly error: Error | undefined
   reanalyze: () => Promise<void>
   /** Incremental re-analysis of what the saved result no longer covers (plans/13). */
   update: () => Promise<void>
+  /** Pauses the in-flight run and persists its checkpoint for later resume (plans/14). */
+  pause: () => Promise<void>
+  /** Resumes from the persisted checkpoint (pass `acceptDrift: true` when acknowledging diff changes). */
+  resume: (options?: { acceptDrift?: boolean }) => Promise<void>
+  /** Discards a saved incomplete checkpoint. */
+  discardCheckpoint: () => Promise<void>
   /** Stops the in-flight run (and any chat) - leaves `error` unset. */
   abort: () => void
   readonly chat: {

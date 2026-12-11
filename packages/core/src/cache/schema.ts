@@ -102,3 +102,81 @@ export const PullRequestListCacheEntrySchema = v.object({
   lastViewedAt: v.number(),
 })
 export type PullRequestListCacheEntry = v.InferOutput<typeof PullRequestListCacheEntrySchema>
+
+export const AnalysisPhaseSchema = v.picklist([
+  'connecting',
+  'exploring',
+  'organizing',
+  'validating',
+])
+export type AnalysisPhase = v.InferOutput<typeof AnalysisPhaseSchema>
+
+export const AnalysisPlanEntrySchema = v.object({
+  content: v.string(),
+  status: v.optional(v.picklist(['pending', 'in_progress', 'completed'])),
+})
+export type AnalysisPlanEntry = v.InferOutput<typeof AnalysisPlanEntrySchema>
+
+export const AnalysisUsageSchema = v.object({
+  input: v.number(),
+  output: v.number(),
+  cacheRead: v.number(),
+  cacheWrite: v.number(),
+  totalTokens: v.number(),
+  costTotal: v.number(),
+})
+export type AnalysisUsage = v.InferOutput<typeof AnalysisUsageSchema>
+
+export const AnalysisLedgerSnapshotSchema = v.object({
+  turn: v.number(),
+  charsRead: v.number(),
+  readPaths: v.array(v.string()),
+  submitAttempts: v.number(),
+  steered: v.boolean(),
+  nudged: v.boolean(),
+})
+export type AnalysisLedgerSnapshot = v.InferOutput<typeof AnalysisLedgerSnapshotSchema>
+
+export const AnalysisCheckpointStatusSchema = v.picklist([
+  'running',
+  'paused',
+  'failed',
+])
+export type AnalysisCheckpointStatus = v.InferOutput<typeof AnalysisCheckpointStatusSchema>
+
+/**
+ * Persisted mid-run state of an AI analysis (`plans/14-ai-analysis-redesign-and-resume.md`).
+ * Stored under its own key prefix (`analysis-checkpoint:*`) so frequent step updates never
+ * rewrite the megabytes-large `pr-body:*` document.
+ */
+export const AnalysisCheckpointSchema = v.object({
+  version: v.literal(1),
+  diffKey: v.string(),
+  headSha: v.string(),
+  fileShas: v.record(v.string(), v.string()),
+  mode: v.picklist(['full', 'delta']),
+  deltaBase: v.optional(GroupedResultSchema),
+  locale: v.string(),
+  runnerKind: v.picklist(['browser', 'cli', 'acp']),
+  modelStamp: v.string(),
+  status: AnalysisCheckpointStatusSchema,
+  phase: AnalysisPhaseSchema,
+  step: v.number(),
+  startedAt: v.number(),
+  updatedAt: v.number(),
+  elapsedMs: v.number(),
+  messages: v.array(v.looseObject({ role: v.string() })),
+  ledger: v.optional(AnalysisLedgerSnapshotSchema),
+  agent: v.optional(AgentSessionRefSchema),
+  plan: v.optional(v.array(AnalysisPlanEntrySchema)),
+  usage: v.optional(AnalysisUsageSchema),
+  pendingFix: v.optional(v.string()),
+  error: v.optional(v.object({
+    message: v.string(),
+    code: v.optional(v.string()),
+    retryable: v.boolean(),
+  })),
+})
+export type AnalysisCheckpoint = Omit<v.InferOutput<typeof AnalysisCheckpointSchema>, 'messages'> & {
+  messages: AgentMessage[]
+}

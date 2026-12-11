@@ -39,6 +39,12 @@ const (
 	UpdateNotice  = "notice"
 )
 
+// PlanEntry is one step of an agent's execution plan with its current status.
+type PlanEntry struct {
+	Content string `json:"content"`
+	Status  string `json:"status,omitempty"`
+}
+
 // StreamUpdate is one piece of an agent's turn: a chunk of its answer, a step of its
 // reasoning, a tool call it started or finished, its plan, or a notice for the user.
 type StreamUpdate struct {
@@ -49,6 +55,8 @@ type StreamUpdate struct {
 	Tool *ToolUpdate `json:"tool,omitempty"`
 	// Entries are a plan's steps, in order.
 	Entries []string `json:"entries,omitempty"`
+	// Plan carries structured plan entries with status alongside Entries.
+	Plan []PlanEntry `json:"plan,omitempty"`
 }
 
 // ToolUpdate is one tool call, as the transcript shows it.
@@ -60,6 +68,12 @@ type ToolUpdate struct {
 	Status string `json:"status"`
 	// Paths are the files the call touches, for the "reading" progress line.
 	Paths []string `json:"paths"`
+	// InputPreview summarizes rawInput (command, file path, search pattern, or compact JSON).
+	InputPreview string `json:"inputPreview,omitempty"`
+	// OutputPreview summarizes the tool's output content or rawOutput when available.
+	OutputPreview string `json:"outputPreview,omitempty"`
+	// Error carries the failure summary when Status is "failed".
+	Error string `json:"error,omitempty"`
 }
 
 // Codes a failed run can carry; the page matches on them instead of parsing messages.
@@ -244,10 +258,12 @@ func (s *sandbox) SessionUpdate(_ context.Context, params acpsdk.SessionNotifica
 		s.update(StreamUpdate{Kind: UpdateTool, Tool: toolUpdateOf(update.ToolCallUpdate)})
 	case update.Plan != nil:
 		entries := make([]string, 0, len(update.Plan.Entries))
+		plan := make([]PlanEntry, 0, len(update.Plan.Entries))
 		for _, entry := range update.Plan.Entries {
 			entries = append(entries, entry.Content)
+			plan = append(plan, PlanEntry{Content: entry.Content, Status: string(entry.Status)})
 		}
-		s.update(StreamUpdate{Kind: UpdatePlan, Entries: entries})
+		s.update(StreamUpdate{Kind: UpdatePlan, Entries: entries, Plan: plan})
 	case update.Notice != nil:
 		text := update.Notice.Title
 		if update.Notice.Description != nil && *update.Notice.Description != "" {
@@ -265,19 +281,31 @@ func textOfBlock(block acpsdk.ContentBlock) string {
 	return ""
 }
 
+const (
+	maxToolInputPreview  = 512
+	maxToolOutputPreview = 4096
+)
+
 func toolOf(call *acpsdk.SessionUpdateToolCall) *ToolUpdate {
 	name := call.Title
 	if call.Name != nil && *call.Name != "" {
 		name = *call.Name
 	}
-	return &ToolUpdate{
-		ID:     string(call.ToolCallId),
-		Name:   name,
-		Title:  call.Title,
-		Kind:   string(call.Kind),
-		Status: string(call.Status),
-		Paths:  pathsOf(call.Locations, call.RawInput),
+	output := outputPreviewOf(call.Content, call.RawOutput)
+	tool := &ToolUpdate{
+		ID:            string(call.ToolCallId),
+		Name:          name,
+		Title:         call.Title,
+		Kind:          string(call.Kind),
+		Status:        string(call.Status),
+		Paths:         pathsOf(call.Locations, call.RawInput),
+		InputPreview:  inputPreviewOf(call.RawInput),
+		OutputPreview: output,
 	}
+	if tool.Status == string(acpsdk.ToolCallStatusFailed) && output != "" {
+		tool.Error = truncatePreview(output, maxToolInputPreview)
+	}
+	return tool
 }
 
 func toolUpdateOf(update *acpsdk.SessionToolCallUpdate) *ToolUpdate {
@@ -286,7 +314,7 @@ func toolUpdateOf(update *acpsdk.SessionToolCallUpdate) *ToolUpdate {
 		tool.Title = title
 		tool.Name = title
 	}
-	if name, ok := update.Name.Value(); ok {
+	if name, ok := update.Name.Value(); ok && name != "" {
 		tool.Name = name
 	}
 	if kind, ok := update.Kind.Value(); ok {
@@ -295,10 +323,81 @@ func toolUpdateOf(update *acpsdk.SessionToolCallUpdate) *ToolUpdate {
 	if status, ok := update.Status.Value(); ok {
 		tool.Status = string(status)
 	}
-	if locations, ok := update.Locations.Value(); ok {
-		tool.Paths = pathsOf(locations, nil)
+	var locations []acpsdk.ToolCallLocation
+	if locs, ok := update.Locations.Value(); ok {
+		locations = locs
+	}
+	var rawInput json.RawMessage
+	if raw, ok := update.RawInput.Value(); ok {
+		rawInput = raw
+		tool.InputPreview = inputPreviewOf(raw)
+	}
+	tool.Paths = pathsOf(locations, rawInput)
+
+	var content []acpsdk.ToolCallContent
+	if c, ok := update.Content.Value(); ok {
+		content = c
+	}
+	var rawOutput json.RawMessage
+	if raw, ok := update.RawOutput.Value(); ok {
+		rawOutput = raw
+	}
+	tool.OutputPreview = outputPreviewOf(content, rawOutput)
+	if tool.Status == string(acpsdk.ToolCallStatusFailed) && tool.OutputPreview != "" {
+		tool.Error = truncatePreview(tool.OutputPreview, maxToolInputPreview)
 	}
 	return tool
+}
+
+func inputPreviewOf(raw []byte) string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" || trimmed == "{}" {
+		return ""
+	}
+	for _, key := range []string{"command", "file_path", "filePath", "path", "pattern", "query", "url"} {
+		if value, ok := rawJSONString(raw, key); ok && strings.TrimSpace(value) != "" {
+			return truncatePreview(strings.TrimSpace(value), maxToolInputPreview)
+		}
+	}
+	return truncatePreview(trimmed, maxToolInputPreview)
+}
+
+func outputPreviewOf(content []acpsdk.ToolCallContent, raw []byte) string {
+	parts := make([]string, 0, len(content))
+	for _, item := range content {
+		if item.Content != nil {
+			if text := strings.TrimSpace(textOfBlock(item.Content.Content)); text != "" {
+				parts = append(parts, text)
+			}
+		} else if item.Diff != nil && item.Diff.Path != "" {
+			parts = append(parts, item.Diff.Path)
+		}
+	}
+	if len(parts) > 0 {
+		return truncatePreview(strings.Join(parts, "\n"), maxToolOutputPreview)
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" || trimmed == "{}" {
+		return ""
+	}
+	var asString string
+	if err := json.Unmarshal(raw, &asString); err == nil {
+		return truncatePreview(strings.TrimSpace(asString), maxToolOutputPreview)
+	}
+	for _, key := range []string{"error", "message", "output", "stdout", "stderr", "text", "content"} {
+		if value, ok := rawJSONString(raw, key); ok && strings.TrimSpace(value) != "" {
+			return truncatePreview(strings.TrimSpace(value), maxToolOutputPreview)
+		}
+	}
+	return truncatePreview(trimmed, maxToolOutputPreview)
+}
+
+func truncatePreview(s string, maxChars int) string {
+	runes := []rune(s)
+	if len(runes) <= maxChars {
+		return s
+	}
+	return string(runes[:maxChars]) + "…"
 }
 
 // pathsOf names the files a tool call touches: the locations ACP reports, plus the usual
