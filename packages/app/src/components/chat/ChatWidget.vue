@@ -7,6 +7,7 @@ import { useResizeObserver } from '@vueuse/core'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { useDragResize } from '../../composables/useDragResize'
 import { CHAT_PANEL_MAX_RATIO, CHAT_PANEL_MIN_WIDTH, chatPanelWidth } from '../../state/chat-panel'
+import { useDiffsColumnHold } from '../diff/diffs-column-hold'
 import { withQuotes } from './chat-quotes'
 import ChatMessage from './ChatMessage.vue'
 
@@ -72,19 +73,23 @@ async function submit() {
 
 const docked = computed(() => props.docked && open.value)
 const rootEl = useTemplateRef<HTMLElement>('root')
-// Once dragged, the panel takes that width over its default `w-120` - capped, so the
-// diffs keep the rest when the window narrows later.
-const dockedStyle = computed(() => docked.value && chatPanelWidth.value
-  ? { width: `min(${chatPanelWidth.value}px, ${CHAT_PANEL_MAX_RATIO * 100}%)` }
-  : undefined)
-const { resizing, onPointerDown: onResizeDown } = useDragResize({
+const diffsColumnHold = useDiffsColumnHold()
+const { width: dockedWidth, resizing, onPointerDown: onResizeDown } = useDragResize({
   target: () => rootEl.value,
   width: chatPanelWidth,
   min: CHAT_PANEL_MIN_WIDTH,
   // Same bound as the `%` in `dockedStyle`, which resolves against the parent flex row.
   max: () => rootEl.value!.parentElement!.clientWidth * CHAT_PANEL_MAX_RATIO,
   edge: 'left',
+  // Docked, the panel is a column of the diffs row: widening it narrows the diffs just
+  // like the sidebar handle does, so they hold their layout the same way.
+  hold: diffsColumnHold,
 })
+// Once dragged, the panel takes that width over its default `w-120` - capped, so the
+// diffs keep the rest when the window narrows later.
+const dockedStyle = computed(() => docked.value && dockedWidth.value
+  ? { width: `min(${dockedWidth.value}px, ${CHAT_PANEL_MAX_RATIO * 100}%)` }
+  : undefined)
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing)

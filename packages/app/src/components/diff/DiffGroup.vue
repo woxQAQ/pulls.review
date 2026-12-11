@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ComponentPublicInstance } from 'vue'
+import type { ComponentPublicInstance, CSSProperties } from 'vue'
 import type { DiffsStore } from '../../stores/types'
 import type { ResolvedGroupWithChildren } from './group-utils'
 import ActionIconButton from '@antfu/design/components/Action/ActionIconButton.vue'
@@ -86,13 +86,15 @@ const progress = computed(() => totalFiles.value === 0 ? 1 : reviewedCount.value
 // At `lg` the aside and the diffs sit in a two-column grid. Once the user drags the
 // divider, the aside column takes that width - still capped, so the diffs keep the
 // rest when the window narrows later; until then it's the default 1:4 split.
-const rowStyle = computed(() => groupAsideWidth.value
-  ? { '--group-aside-cols': `min(${groupAsideWidth.value}px, ${GROUP_ASIDE_MAX_RATIO * 100}%) minmax(0, 1fr)` }
-  : undefined)
-
 const rowEl = ref<HTMLElement>()
 const asideEl = ref<HTMLElement>()
-const { resizing: resizingAside, onPointerDown: onResizeDown } = useDragResize({
+const diffEl = ref<HTMLElement>()
+// The diff column's rendered width when a drag started. While the divider moves, the
+// column keeps that width: re-wrapping every wrapped line of every file costs tens of
+// milliseconds per frame on a large PR, and the diffs only need their real width once
+// the drag settles (see `rowStyle`).
+const dragDiffWidth = ref<number | null>(null)
+const { width: asideWidth, resizing: resizingAside, onPointerDown: onResizeDown } = useDragResize({
   target: () => asideEl.value,
   width: groupAsideWidth,
   min: GROUP_ASIDE_MIN_WIDTH,
@@ -102,6 +104,28 @@ const { resizing: resizingAside, onPointerDown: onResizeDown } = useDragResize({
     const { paddingLeft, paddingRight } = getComputedStyle(row)
     return (row.clientWidth - Number.parseFloat(paddingLeft) - Number.parseFloat(paddingRight)) * GROUP_ASIDE_MAX_RATIO
   },
+  hold: {
+    hold() {
+      dragDiffWidth.value = diffEl.value?.getBoundingClientRect().width ?? null
+    },
+    release() {
+      dragDiffWidth.value = null
+    },
+  },
+})
+
+const rowStyle = computed<CSSProperties | undefined>(() => {
+  if (asideWidth.value === null)
+    return undefined
+  if (dragDiffWidth.value !== null) {
+    return {
+      gridTemplateColumns: `${asideWidth.value}px ${dragDiffWidth.value}px`,
+      // `clip` rather than `hidden`: it clips the column that no longer fits without
+      // turning the row into a scroll container, which would unstick the aside.
+      overflowX: 'clip',
+    }
+  }
+  return { gridTemplateColumns: `min(${asideWidth.value}px, ${GROUP_ASIDE_MAX_RATIO * 100}%) minmax(0, 1fr)` }
 })
 
 const fileDiffRefs = new Map<string, InstanceType<typeof FileDiff>>()
@@ -176,7 +200,7 @@ function navigateToFile(key: string) {
     <div
       v-if="!isChapter || (!collapsed && group.slices.length)"
       ref="rowEl"
-      class="flex flex-col gap-4 p-3 lg:grid lg:grid-cols-[var(--group-aside-cols,1fr_4fr)]"
+      class="flex flex-col gap-4 p-3 lg:grid lg:grid-cols-[1fr_4fr]"
       :style="rowStyle"
     >
       <!-- --diffs-header-height is the page's real, measured sticky DiffsHeader height
@@ -253,7 +277,7 @@ function navigateToFile(key: string) {
         </template>
       </aside>
 
-      <div class="relative min-w-0 flex flex-col">
+      <div ref="diffEl" class="relative min-w-0 flex flex-col">
         <!-- Fills the grid gap left of the diffs, the full row height (the aside itself only
              sticks). Dragging resizes every group's aside at once; a double-click resets. -->
         <div

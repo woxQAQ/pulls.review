@@ -488,6 +488,14 @@ land later without a rewrite:
   handle restores the default. One aside width is shared by every group, so
   their diff columns line up. Both widths persist (`state/group-nav.ts`,
   `state/group-aside.ts`).
+- A width change re-lays out everything it contains, and a wrapped diff column
+  re-wraps every line in every file - tens of milliseconds per frame on a large
+  PR. So a drag MUST commit at most once per frame and MUST NOT write its width
+  to storage per frame (the remembered width follows on release). Every divider
+  that resizes the diffs also holds the layout across the drag: `DiffGroup`
+  pins the diff column's grid track while its aside moves, and `DiffsPage`
+  holds its column for its own sidebar and for the docked chat panel
+  (`components/diff/diffs-column-hold.ts`, `useDragResize`'s `hold`).
 - Large PRs are a first-class case, not an edge case: file lists and diff
   content MUST be virtualized (`@tanstack/vue-virtual`).
 - Every component in `app/components/` gets a Storybook story, backed by a

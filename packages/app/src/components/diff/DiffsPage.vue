@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { CommitNav } from '../../composables/useCommitView'
+import type { DragHold } from '../../composables/useDragResize'
 import type { DiffsStore } from '../../stores/types'
 import type { ChatDraft } from '../chat/chat-quotes'
 import ActionButton from '@antfu/design/components/Action/ActionButton.vue'
@@ -22,6 +23,7 @@ import GithubTokenRecovery from '../settings/GithubTokenRecovery.vue'
 import { diffVirtualizerKey } from './diff-virtualizer'
 import DiffGroup from './DiffGroup.vue'
 import DiffGroupSidebar from './DiffGroupSidebar.vue'
+import { diffsColumnHoldKey } from './diffs-column-hold'
 import DiffsHeader from './DiffsHeader.vue'
 import { fileCollapseKey, groupCollapseKey } from './file-collapse'
 import FileTreeDrawer from './FileTreeDrawer.vue'
@@ -238,21 +240,38 @@ function selectDescription() {
 
 // Once dragged, the sidebar takes that width over its default `w-64` - capped, so the
 // diffs keep the rest when the window narrows later.
-const sidebarStyle = computed(() => groupSidebarWidth.value
-  ? { width: `min(${groupSidebarWidth.value}px, ${GROUP_SIDEBAR_MAX_RATIO * 100}%)` }
-  : undefined)
 const sidebarRowEl = useTemplateRef<HTMLElement>('sidebarRow')
 const sidebarEl = useTemplateRef<HTMLElement>('sidebar')
+const diffsColumnEl = useTemplateRef<HTMLElement>('diffsColumn')
 // Measured on the row rather than the viewport: inside the embed the page is a drawer.
 const { width: sidebarRowWidth } = useElementSize(sidebarRowEl)
 const chatDocked = computed(() => sidebarRowWidth.value >= CHAT_PANEL_DOCK_MIN_WIDTH)
-const { resizing: resizingSidebar, onPointerDown: onSidebarResizeDown } = useDragResize({
+
+// The width the diffs' content keeps while a divider in the row moves; `null` outside a
+// drag. Holding it means the column's box follows the divider while its content keeps
+// its layout, so nothing re-wraps until the drag settles (see `diffs-column-hold.ts`).
+const heldDiffsWidth = ref<number | null>(null)
+const diffsColumnHold: DragHold = {
+  hold() {
+    heldDiffsWidth.value = diffsColumnEl.value?.getBoundingClientRect().width ?? null
+  },
+  release() {
+    heldDiffsWidth.value = null
+  },
+}
+provide(diffsColumnHoldKey, diffsColumnHold)
+
+const { width: sidebarWidth, resizing: resizingSidebar, onPointerDown: onSidebarResizeDown } = useDragResize({
   target: () => sidebarEl.value,
   width: groupSidebarWidth,
   min: GROUP_SIDEBAR_MIN_WIDTH,
   // Same bound as the `%` in `sidebarStyle`, which resolves against this flex row.
   max: () => sidebarRowEl.value!.clientWidth * GROUP_SIDEBAR_MAX_RATIO,
+  hold: diffsColumnHold,
 })
+const sidebarStyle = computed(() => sidebarWidth.value
+  ? { width: `min(${sidebarWidth.value}px, ${GROUP_SIDEBAR_MAX_RATIO * 100}%)` }
+  : undefined)
 
 const styles = computed(() => {
   return {
@@ -417,7 +436,15 @@ function refreshFromBanner() {
             </div>
           </aside>
 
-          <div class="mxa max-w-500 min-w-0 flex flex-auto flex-col gap-4">
+          <!-- While a divider in this row moves the column's box follows it, but each
+               child keeps the width it had (`--diffs-held-width`), so the diffs are not
+               re-wrapped until the drag settles. See `diffs-column-hold.ts`. -->
+          <div
+            ref="diffsColumn"
+            class="mxa max-w-500 min-w-0 flex flex-auto flex-col gap-4"
+            :class="heldDiffsWidth !== null && 'overflow-x-clip [&>*]:w-[var(--diffs-held-width)]'"
+            :style="heldDiffsWidth !== null ? { '--diffs-held-width': `${heldDiffsWidth}px` } : undefined"
+          >
             <AnalysisStatusBar
               v-if="AnalysisStatusBar && store?.llm"
               class="mx-4 mt-3"
