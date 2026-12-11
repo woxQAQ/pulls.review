@@ -19,7 +19,7 @@ import DiffStats from './DiffStats.vue'
 import { groupCollapseKey } from './file-collapse'
 import FileDiff from './FileDiff.vue'
 import FileTree from './FileTree.vue'
-import { countGroupFiles, countGroupStats, groupIsCritical } from './group-utils'
+import { countGroupFiles, countGroupStats, groupIsCritical, sliceIsReviewed } from './group-utils'
 import GroupCategoryIcon from './GroupCategoryIcon.vue'
 
 const props = defineProps<{
@@ -43,8 +43,8 @@ const stats = computed(() => countGroupStats(props.group))
 const totalAdded = computed(() => stats.value.added)
 const totalDeleted = computed(() => stats.value.deleted)
 const reviewedCount = computed(() => {
-  const files = [...props.group.files, ...props.group.children.flatMap(child => child.files)]
-  return files.filter(file => props.store.reviewed.has(file.sha)).length
+  const slices = [...props.group.slices, ...props.group.children.flatMap(child => child.slices)]
+  return slices.filter(slice => sliceIsReviewed(slice, props.store)).length
 })
 
 // Each child group collapses independently of its parent and of its siblings.
@@ -105,19 +105,19 @@ const { resizing: resizingAside, onPointerDown: onResizeDown } = useDragResize({
 })
 
 const fileDiffRefs = new Map<string, InstanceType<typeof FileDiff>>()
-function setFileDiffRef(sha: string, el: InstanceType<typeof FileDiff> | null) {
+function setFileDiffRef(key: string, el: InstanceType<typeof FileDiff> | null) {
   if (el)
-    fileDiffRefs.set(sha, el)
+    fileDiffRefs.set(key, el)
   else
-    fileDiffRefs.delete(sha)
+    fileDiffRefs.delete(key)
 }
 
 // Expand the target file if it's collapsed, then scroll to it once the (possibly
 // newly-rendered) diff body has its real height.
-function navigateToFile(sha: string) {
-  fileDiffRefs.get(sha)?.expand()
+function navigateToFile(key: string) {
+  fileDiffRefs.get(key)?.expand()
   nextTick(() => {
-    scrollToFile(props.document ?? document, sha)
+    scrollToFile(props.document ?? document, key)
   })
 }
 </script>
@@ -167,14 +167,14 @@ function navigateToFile(sha: string) {
           class="px-2"
           :groups="group.children.map(child => ({ ...child, children: [] }))"
           :groups-visable="[]"
-          :reviewed="store.reviewed"
+          :state="store"
           @select="scrollToChild"
         />
       </template>
     </header>
 
     <div
-      v-if="!isChapter || (!collapsed && group.files.length)"
+      v-if="!isChapter || (!collapsed && group.slices.length)"
       ref="rowEl"
       class="flex flex-col gap-4 p-3 lg:grid lg:grid-cols-[var(--group-aside-cols,1fr_4fr)]"
       :style="rowStyle"
@@ -243,7 +243,7 @@ function navigateToFile(sha: string) {
           <FileTree
             class="hidden min-h-0 flex-1 lg:block"
             :store="store"
-            :files="group.files"
+            :slices="group.slices"
             :notes="group.notes"
             :missing="group.missing"
             :files-visible="filesVisible"
@@ -272,14 +272,15 @@ function navigateToFile(sha: string) {
           />
         </div>
         <template v-if="!collapsed">
-          <template v-for="file of group.files" :key="file.sha">
+          <template v-for="slice of group.slices" :key="slice.key">
             <!-- Non-sticky anchor for scroll-spy (DiffsPage) and jump-to-file: the file header is sticky, so its own rect stays put once stuck. -->
-            <div :data-file-start="file.sha" class="scroll-mt-[var(--diffs-header-height)]" />
+            <div :data-file-start="slice.key" class="scroll-mt-[var(--diffs-header-height)]" />
             <FileDiff
-              :ref="el => setFileDiffRef(file.sha, el as InstanceType<typeof FileDiff> | null)"
+              :ref="el => setFileDiffRef(slice.key, el as InstanceType<typeof FileDiff> | null)"
               :store="store"
-              :file="file"
-              :notes="group.notes.get(file.sha)"
+              :file="slice.file"
+              :slice="slice"
+              :notes="group.notes.get(slice.key)"
             />
           </template>
         </template>

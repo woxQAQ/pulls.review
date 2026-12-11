@@ -50,20 +50,20 @@ function mountGroup(embedded: boolean, nested = false) {
 describe('diffGroup navigation', () => {
   it.each([false, true])('expands and locates the file in its own root (embedded=%s)', async (embedded) => {
     const { root, wrapper, group } = mountGroup(embedded)
-    const file = group.files[0]!
-    const marker = root.querySelector<HTMLElement>(`[data-file-start="${file.sha}"]`)!
+    const slice = group.slices[0]!
+    const marker = root.querySelector<HTMLElement>(`[data-file-start="${slice.key}"]`)!
     const scroll = vi.fn()
     marker.scrollIntoView = scroll
     // Place the target below the viewport so navigating must scroll it.
     marker.style.scrollMarginTop = '0px'
     marker.getBoundingClientRect = () => new DOMRect(0, 500, 100, 0)
     const outside = document.createElement('div')
-    outside.dataset.fileStart = file.sha
+    outside.dataset.fileStart = slice.key
     outside.scrollIntoView = vi.fn()
     if (embedded)
       document.body.prepend(outside)
 
-    wrapper.findComponent(FileTree).vm.$emit('navigate', file.sha)
+    wrapper.findComponent(FileTree).vm.$emit('navigate', slice.key)
     await wrapper.vm.$nextTick()
     await wrapper.vm.$nextTick()
 

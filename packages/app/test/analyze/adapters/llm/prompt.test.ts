@@ -103,7 +103,7 @@ describe('buildManifest', () => {
       patch: 'x',
     }))
     const manifest = buildManifest([file({ path: 'app/x.ts', hunks })])
-    expect(manifest).toBe('app/\n  x.ts  M  +1/-0  @@ a / @@ b / @@ c')
+    expect(manifest).toBe('app/\n  x.ts  M  +1/-0  5 hunks  @@ a / @@ b / @@ c')
   })
 
   it('omits the tag field when there is no hunk context', () => {

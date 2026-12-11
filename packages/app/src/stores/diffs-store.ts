@@ -1,10 +1,11 @@
 import type { CacheRepositories, LlmSession, PrCacheEntry } from '@pulls.review/core/cache'
-import type { DiffSource, DiffsPayload, FileChange, GroupedResult, GroupSource, ReviewData } from '@pulls.review/core/types'
+import type { DiffSource, DiffsPayload, DirtySet, FileChange, GroupedResult, GroupSource, ReviewData } from '@pulls.review/core/types'
 import type { LlmRunner } from '../analyze/llm-runner'
+import type { ResolvedSlice } from '../components/diff/group-utils'
 import type { DiffsStore, DiffsStoreLlm } from './types'
 import { computed, getCurrentScope, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { resolveAdapter, ruleBasedAdapter } from '../analyze'
-import { resolveGroups } from '../components/diff/group-utils'
+import { EMPTY_DIRTY, liveHunkFingerprints, resolveGroups } from '../components/diff/group-utils'
 import { i18n, t } from '../i18n'
 import { autoRefresh } from '../state/auto-refresh'
 import { layout } from '../state/layout'
@@ -39,6 +40,7 @@ export function createDiffsStore(source: DiffSource, opts: DiffsStoreOptions): D
   const analyzeMode = ref<GroupSource>('llm')
   const cacheKey = ref<string>()
   const reviewed = ref(new Set<string>())
+  const reviewedHunks = ref(new Set<string>())
   const changedSinceReviewed = ref(new Set<string>())
   const llmSession = shallowRef<LlmSession>()
   const llm = shallowRef<DiffsStoreLlm>()
@@ -78,7 +80,25 @@ export function createDiffsStore(source: DiffSource, opts: DiffsStoreOptions): D
     const current = diff.value?.head?.sha
     return analyzed !== undefined && current !== undefined && analyzed !== current && !aiResult.value?.sharedBy
   })
-  const groups = computed(() => diff.value && grouped.value ? resolveGroups(grouped.value.groups, diff.value.files) : [])
+  const resolvedView = computed(() => diff.value && grouped.value ? resolveGroups(grouped.value, diff.value.files) : undefined)
+  const groups = computed(() => resolvedView.value?.groups ?? [])
+  const dirty = computed<DirtySet>(() => resolvedView.value?.dirty ?? EMPTY_DIRTY)
+
+  // Slice marks load lazily: only split files produce them, so the hunk fingerprints
+  // worth reading are the ones the resolved slices actually reference.
+  const requestedHunkHashes = new Set<string>()
+  watch(groups, async (resolved) => {
+    const hashes = resolved
+      .flatMap(group => [...group.slices, ...group.children.flatMap(child => child.slices)])
+      .flatMap(slice => slice.hunkHashes ?? [])
+      .filter(hash => !requestedHunkHashes.has(hash))
+    if (hashes.length === 0)
+      return
+    hashes.forEach(hash => requestedHunkHashes.add(hash))
+    const marked = await cache.reviewMarks.getSlices(hashes)
+    if (marked.size > 0)
+      reviewedHunks.value = new Set([...reviewedHunks.value, ...marked])
+  }, { immediate: true })
 
   // The flag is a compile-time literal: with it off, this `import()` is dead code and the
   // whole LLM sub-store (runs, chat, the pi runtime behind them) stays out of the bundle.
@@ -114,10 +134,37 @@ export function createDiffsStore(source: DiffSource, opts: DiffsStoreOptions): D
       isReviewed ? next.add(sha) : next.delete(sha)
     reviewed.value = next
 
-    // Either direction is the user's explicit verdict on the file's current content,
-    // so the "changed since you reviewed it" flag has served its purpose.
-    const touched = new Set(shas)
-    const paths = diff.value?.files.filter(file => touched.has(file.sha)).map(file => file.path) ?? []
+    // Unmarking a file also drops the slice marks of its current hunks: keeping them
+    // would leave a file the user just called unreviewed reading as reviewed slice by slice.
+    if (!isReviewed) {
+      const touchedShas = new Set(shas)
+      const hashes = (diff.value?.files ?? [])
+        .filter(file => touchedShas.has(file.sha))
+        .flatMap(liveHunkFingerprints)
+      if (hashes.length > 0) {
+        await cache.reviewMarks.setSlices(hashes, false)
+        const remaining = new Set(reviewedHunks.value)
+        hashes.forEach(hash => remaining.delete(hash))
+        reviewedHunks.value = remaining
+      }
+    }
+    await clearChangedFlags(diff.value?.files.filter(file => shas.includes(file.sha)).map(file => file.path) ?? [])
+  }
+
+  async function setSlicesReviewed(slices: ResolvedSlice[], isReviewed: boolean) {
+    const hashes = slices.flatMap(slice => slice.hunkHashes ?? [])
+    if (hashes.length === 0)
+      return
+    await cache.reviewMarks.setSlices(hashes, isReviewed)
+    const next = new Set(reviewedHunks.value)
+    for (const hash of hashes)
+      isReviewed ? next.add(hash) : next.delete(hash)
+    reviewedHunks.value = next
+    await clearChangedFlags([...new Set(slices.map(slice => slice.file.path))])
+  }
+
+  /** Either mark direction is the user's explicit verdict on the current content, so the "changed since you reviewed it" flag has served its purpose. */
+  async function clearChangedFlags(paths: string[]) {
     if (!paths.some(path => changedSinceReviewed.value.has(path)))
       return
     const remaining = new Set(changedSinceReviewed.value)
@@ -318,8 +365,10 @@ export function createDiffsStore(source: DiffSource, opts: DiffsStoreOptions): D
     error,
     isStale,
     reviewed,
+    reviewedHunks,
     changedSinceReviewed,
     groups,
+    dirty,
     aiResult,
     analysisStale,
     analyzeMode,
@@ -334,5 +383,6 @@ export function createDiffsStore(source: DiffSource, opts: DiffsStoreOptions): D
     load,
     refresh,
     setReviewed,
+    setSlicesReviewed,
   }) as DiffsStore
 }

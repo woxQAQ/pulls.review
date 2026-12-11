@@ -7,7 +7,7 @@ export interface FullFileContents {
   new?: string
 }
 
-function buildUnifiedDiffText(file: FileChange): string {
+function buildUnifiedDiffText(file: FileChange, hunks?: number[]): string {
   const oldPath = file.previousPath ?? file.path
   const newPath = file.path
   const lines = [`diff --git a/${oldPath} b/${newPath}`]
@@ -21,18 +21,20 @@ function buildUnifiedDiffText(file: FileChange): string {
     lines.push(`copy from ${oldPath}`, `copy to ${newPath}`)
   lines.push(`--- ${file.status === 'added' ? '/dev/null' : `a/${oldPath}`}`)
   lines.push(`+++ ${file.status === 'removed' ? '/dev/null' : `b/${newPath}`}`)
-  for (const hunk of file.hunks) lines.push(hunk.header, hunk.patch)
+  const shown = hunks ? hunks.map(index => file.hunks[index]!) : file.hunks
+  for (const hunk of shown) lines.push(hunk.header, hunk.patch)
   return lines.join('\n')
 }
 
-/** Pierre diff input for `file`, complete (whole-file highlighting) when `contents` is given. */
+/** Pierre diff input for `file`, complete (whole-file highlighting) when `contents` is given, limited to the `hunks` slice when given. */
 export function buildFileDiff(
   file: FileChange,
   contents?: FullFileContents,
+  hunks?: number[],
 ): FileDiffMetadata | undefined {
   const oldPath = file.previousPath ?? file.path
   return processFile(
-    buildUnifiedDiffText(file),
+    buildUnifiedDiffText(file, hunks),
     contents
       ? {
           oldFile:

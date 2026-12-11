@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import type { FileChange } from '@pulls.review/core/types'
 import type { DiffsStore } from '../../stores/types'
 import type { DrawerRow } from './drawer-rows'
-import type { ResolvedGroupWithChildren } from './group-utils'
+import type { ResolvedGroupWithChildren, ResolvedSlice } from './group-utils'
 import ActionIconButton from '@antfu/design/components/Action/ActionIconButton.vue'
 import DisplayDonut from '@antfu/design/components/Display/DisplayDonut.vue'
 import DisplayFileIcon from '@antfu/design/components/Display/DisplayFileIcon.vue'
@@ -16,9 +15,9 @@ import DiffStats from './DiffStats.vue'
 import { buildDrawerRows } from './drawer-rows'
 import FileListLayoutToggle from './FileListLayoutToggle.vue'
 import FileStatus from './FileStatus.vue'
-import { countGroupFiles, fileIsCritical, groupIsCritical, groupProgress } from './group-utils'
+import { countGroupFiles, fileIsCritical, fileIsReviewed, groupIsCritical, groupProgress, markSlicesReviewed, sliceIsReviewed } from './group-utils'
 import GroupCategoryIcon from './GroupCategoryIcon.vue'
-import { reviewStatus } from './review-status'
+import { sliceReviewStatus } from './review-status'
 import ReviewCheckbox from './ReviewCheckbox.vue'
 import { isTestFile } from './test-files'
 import TestMark from './TestMark.vue'
@@ -48,7 +47,7 @@ const isShadow = computed(() => props.document instanceof ShadowRoot)
 
 const files = computed(() => props.store.diff?.files ?? [])
 const totalFiles = computed(() => files.value.length)
-const reviewedCount = computed(() => files.value.filter(file => props.store.reviewed.has(file.sha)).length)
+const reviewedCount = computed(() => files.value.filter(file => fileIsReviewed(file, props.store)).length)
 const overallProgress = computed(() => totalFiles.value === 0 ? 1 : reviewedCount.value / totalFiles.value)
 
 const collapsedGroups = ref(new Set<string>())
@@ -82,17 +81,17 @@ const virtualizer = useVirtualizer(computed(() => {
   }
 }))
 
-function folderStatus(folderFiles: FileChange[]): 'reviewed' | 'partial' | 'unreviewed' {
-  const count = folderFiles.filter(file => props.store.reviewed.has(file.sha)).length
+function folderStatus(slices: ResolvedSlice[]): 'reviewed' | 'partial' | 'unreviewed' {
+  const count = slices.filter(slice => sliceIsReviewed(slice, props.store)).length
   if (count === 0)
     return 'unreviewed'
-  return count === folderFiles.length ? 'reviewed' : 'partial'
+  return count === slices.length ? 'reviewed' : 'partial'
 }
 
-function fileRowClass(file: FileChange): string {
-  if (props.filesVisible.includes(file.sha))
+function fileRowClass(slice: ResolvedSlice): string {
+  if (props.filesVisible.includes(slice.key))
     return 'bg-active'
-  return isTestFile(file.path) ? 'bg-green:8' : ''
+  return isTestFile(slice.file.path) ? 'bg-green:8' : ''
 }
 
 function close() {
@@ -111,7 +110,7 @@ function onSelectGroup(key: string) {
 
 function onSelectFile(row: Extract<DrawerRow, { type: 'file' }>) {
   close()
-  emit('selectFile', row.file.sha, row.groupKey, row.parentKey)
+  emit('selectFile', row.slice.key, row.groupKey, row.parentKey)
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -136,7 +135,7 @@ function unlockBodyScroll() {
 
 function scrollToActiveRow() {
   const activeFileIndex = rows.value.findIndex(
-    row => row.type === 'file' && props.filesVisible.includes(row.file.sha),
+    row => row.type === 'file' && props.filesVisible.includes(row.slice.key),
   )
   const targetIndex = activeFileIndex >= 0
     ? activeFileIndex
@@ -272,8 +271,8 @@ onBeforeUnmount(() => {
                     <span class="shrink-0 text-xs font-normal op-mute">{{ countGroupFiles(entry.row.group) }}</span>
                   </button>
                   <DisplayDonut
-                    v-if="groupProgress(entry.row.group, store.reviewed) !== 0"
-                    :value="groupProgress(entry.row.group, store.reviewed)"
+                    v-if="groupProgress(entry.row.group, store) !== 0"
+                    :value="groupProgress(entry.row.group, store)"
                     :size="14"
                     :thickness="2"
                     class="shrink-0"
@@ -286,9 +285,9 @@ onBeforeUnmount(() => {
                   :style="{ paddingLeft: `${0.75 + entry.row.depth * 0.75}rem` }"
                 >
                   <ReviewCheckbox
-                    :status="folderStatus(entry.row.files)"
+                    :status="folderStatus(entry.row.slices)"
                     :aria-label="$t('file.markFolderReviewed', { name: entry.row.name })"
-                    @update="store.setReviewed(entry.row.files.map(file => file.sha), $event)"
+                    @update="markSlicesReviewed(store, entry.row.slices, $event)"
                   />
                   <DisplayFileIcon directory :path="entry.row.name" class="shrink-0 op-fade" />
                   <span class="truncate op-fade">{{ entry.row.name }}</span>
@@ -297,25 +296,30 @@ onBeforeUnmount(() => {
                 <div
                   v-else-if="entry.row.type === 'file'"
                   class="w-full flex items-center gap-1.5 rounded pr-1.5 text-sm transition-colors hover:bg-hover"
-                  :class="fileRowClass(entry.row.file)"
+                  :class="fileRowClass(entry.row.slice)"
                   :style="{ paddingLeft: `${0.75 + entry.row.depth * 0.75}rem` }"
                 >
                   <ReviewCheckbox
-                    :status="reviewStatus(store, entry.row.file)"
+                    :status="sliceReviewStatus(store, entry.row.slice)"
                     :aria-label="$t('file.markReviewed')"
-                    @update="store.setReviewed([entry.row.file.sha], $event)"
+                    @update="markSlicesReviewed(store, [entry.row.slice], $event)"
                   />
                   <button
                     type="button"
                     class="min-w-0 flex flex-1 items-center gap-1.5 py-0.5 text-left"
-                    :title="reviewStatus(store, entry.row.file) === 'changed' ? $t('file.changedSinceReviewed') : entry.row.file.path"
+                    :title="sliceReviewStatus(store, entry.row.slice) === 'changed' ? $t('file.changedSinceReviewed') : entry.row.slice.file.path"
                     @click="onSelectFile(entry.row)"
                   >
                     <DisplayFilePath :path="entry.row.name" :dim="fileListLayout === 'list'" class="min-w-0 flex-1" />
-                    <TestMark v-if="isTestFile(entry.row.file.path)" class="shrink-0 text-sm" />
+                    <span
+                      v-if="entry.row.slice.hunks"
+                      class="shrink-0 text-xs op-fade"
+                      :title="$t('file.hunkSliceTitle')"
+                    >{{ $t('file.hunkSlice', { count: entry.row.slice.hunks.length, total: entry.row.slice.file.hunks.length }) }}</span>
+                    <TestMark v-if="isTestFile(entry.row.slice.file.path)" class="shrink-0 text-sm" />
                     <CriticalMark v-if="fileIsCritical(entry.row.notes)" class="shrink-0 text-sm" />
-                    <DiffStats :additions="entry.row.file.additions" :deletions="entry.row.file.deletions" class="shrink-0" />
-                    <FileStatus :status="entry.row.file.status" class="shrink-0" />
+                    <DiffStats :additions="entry.row.slice.added" :deletions="entry.row.slice.deleted" class="shrink-0" />
+                    <FileStatus :status="entry.row.slice.file.status" class="shrink-0" />
                   </button>
                 </div>
 

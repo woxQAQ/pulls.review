@@ -17,14 +17,14 @@ type Story = StoryObj<typeof DiffGroup>
 
 export const Default: Story = {
   args: {
-    group: resolveGroups(partiallyReviewed.grouped.groups as any, partiallyReviewed.diff.files as any)[0]!,
+    group: resolveGroups(partiallyReviewed.grouped as any, partiallyReviewed.diff.files as any).groups[0]!,
     store: createMockDiffsStore({ reviewed: partiallyReviewed.reviewedShas }),
   },
 }
 
 export const WithNestedChildren: Story = {
   args: {
-    group: resolveGroups(nestedGroups.grouped.groups as any, nestedGroups.diff.files as any)[0]!,
+    group: resolveGroups(nestedGroups.grouped as any, nestedGroups.diff.files as any).groups[0]!,
     store: createMockDiffsStore({}),
   },
 }
@@ -32,14 +32,14 @@ export const WithNestedChildren: Story = {
 /** An analysis from an older commit: one path resolved via its rename, one no longer in the diff. */
 export const WithRemovedFiles: Story = {
   args: {
-    group: resolveGroups(staleAnalysis.grouped.groups as any, staleAnalysis.diff.files as any)[0]!,
+    group: resolveGroups(staleAnalysis.grouped as any, staleAnalysis.diff.files as any).groups[0]!,
     store: createMockDiffsStore({}),
   },
 }
 
 export const Collapsed: Story = {
   args: {
-    group: resolveGroups(partiallyReviewed.grouped.groups as any, partiallyReviewed.diff.files as any)[0]!,
+    group: resolveGroups(partiallyReviewed.grouped as any, partiallyReviewed.diff.files as any).groups[0]!,
     store: createMockDiffsStore({ reviewed: partiallyReviewed.reviewedShas }),
     collapsed: true,
   },

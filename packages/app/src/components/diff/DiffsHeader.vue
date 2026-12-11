@@ -210,7 +210,7 @@ watch(() => props.descriptionVisible ? 'description' : props.groupsVisable[0], (
           class="flex-auto"
           :groups="groups"
           :groups-visable="groupsVisable"
-          :reviewed="store.reviewed"
+          :state="store"
           :has-description="hasDescription"
           :description-visible="descriptionVisible"
           @select="scrollToGroup"
@@ -277,8 +277,8 @@ watch(() => props.descriptionVisible ? 'description' : props.groupsVisable[0], (
           <span class="color-base">{{ group.label }}</span>
           <span class="text-[11px] color-base op-mute">{{ countGroupFiles(group) }}</span>
           <DisplayDonut
-            v-if="groupProgress(group, store.reviewed) !== 0"
-            :value="groupProgress(group, store.reviewed)"
+            v-if="groupProgress(group, store) !== 0"
+            :value="groupProgress(group, store)"
             :size="12"
             :thickness="2"
             class="color-base"

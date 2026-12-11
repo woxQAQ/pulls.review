@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ResolvedGroupWithChildren } from './group-utils'
+import type { ResolvedGroupWithChildren, ReviewedState } from './group-utils'
 import ActionIconButton from '@antfu/design/components/Action/ActionIconButton.vue'
 import DisplayDonut from '@antfu/design/components/Display/DisplayDonut.vue'
 import { computed } from 'vue'
@@ -12,7 +12,7 @@ import GroupCategoryIcon from './GroupCategoryIcon.vue'
 const props = defineProps<{
   group: ResolvedGroupWithChildren
   active: boolean
-  reviewed: Set<string>
+  state: ReviewedState
   expanded?: boolean
 }>()
 
@@ -24,7 +24,7 @@ defineEmits<{
 const stats = computed(() => countGroupStats(props.group))
 const fileCount = computed(() => countGroupFiles(props.group))
 const subgroupCount = computed(() => props.group.children.length)
-const progress = computed(() => groupProgress(props.group, props.reviewed))
+const progress = computed(() => groupProgress(props.group, props.state))
 const isCritical = computed(() => groupIsCritical(props.group))
 </script>
 

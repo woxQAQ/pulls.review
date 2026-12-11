@@ -1,6 +1,6 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { CommentThread, DiffsPayload, FileChange, GroupedResult, GroupSource, PendingReview, ReviewDraftTarget, ReviewSummary, ReviewVerdict } from '@pulls.review/core/types'
-import type { ResolvedGroupWithChildren } from '../components/diff/group-utils'
+import type { CommentThread, DirtySet, DiffsPayload, FileChange, GroupedResult, GroupSource, PendingReview, ReviewDraftTarget, ReviewSummary, ReviewVerdict } from '@pulls.review/core/types'
+import type { ResolvedGroupWithChildren, ResolvedSlice } from '../components/diff/group-utils'
 
 /** A step of the running analysis, already worded in the UI language. */
 export interface LlmProgress { step: number, message: string }
@@ -149,13 +149,17 @@ export interface DiffsStore {
   /** Only meaningful once `diff`/`grouped` are loaded - a source with no live origin (paste) just never sets this. */
   readonly isStale: boolean
   readonly reviewed: Set<string>
+  /** Slice-level marks: hunk fingerprints of split files' reviewed hunks (plans/13). */
+  readonly reviewedHunks: Set<string>
   /**
    * Paths reviewed at an earlier `sha` that later commits replaced. Only meaningful for
    * a path whose current `sha` is not in `reviewed` (see `reviewStatus`).
    */
   readonly changedSinceReviewed: Set<string>
-  /** Each group's `filePaths` resolved into real `FileChange`s, `[]` until `diff`/`grouped` are both loaded. */
+  /** Each group's `filePaths`/`splits` resolved into slices, `[]` until `diff`/`grouped` are both loaded. */
   readonly groups: ResolvedGroupWithChildren[]
+  /** What the active grouping no longer covers of the live diff (new files, unmatched hunks of split files). */
+  readonly dirty: DirtySet
   /** The AI (`llm`/`web-llm`) result for the current diff, locally generated or loaded from a shared comment (`sharedBy` set). */
   readonly aiResult: GroupedResult | undefined
   /**
@@ -184,4 +188,6 @@ export interface DiffsStore {
   refresh: () => Promise<void>
   /** Marks (or unmarks) files by `sha`; either way clears their `changedSinceReviewed` flag. */
   setReviewed: (shas: string[], reviewed: boolean) => Promise<void>
+  /** Marks (or unmarks) partial slices by their hunks' content fingerprints. */
+  setSlicesReviewed: (slices: ResolvedSlice[], reviewed: boolean) => Promise<void>
 }

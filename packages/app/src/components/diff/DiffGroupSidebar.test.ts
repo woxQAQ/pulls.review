@@ -1,4 +1,4 @@
-import type { DiffGroup, FileChange } from '@pulls.review/core/types'
+import type { FileChange, GroupedResult } from '@pulls.review/core/types'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import nestedGroups from '../../../test/fixtures/synthetic/nested-groups.json'
@@ -7,11 +7,14 @@ import DiffGroupSidebar from './DiffGroupSidebar.vue'
 import { resolveGroups } from './group-utils'
 
 // Fixture: `docs` with subgroups `docs/featureA` and `docs/featureB`, plus flat groups.
-const groups = resolveGroups(nestedGroups.grouped.groups as DiffGroup[], nestedGroups.diff.files as FileChange[])
+const groups = resolveGroups(nestedGroups.grouped as GroupedResult, nestedGroups.diff.files as FileChange[]).groups
+
+/** The sidebar only reads the reviewed sets off it. */
+const state = { reviewed: new Set<string>(), reviewedHunks: new Set<string>() }
 
 function mountSidebar(groupsVisable: string[] = [], hasDescription = false) {
   return mount(DiffGroupSidebar, {
-    props: { groups, groupsVisable, reviewed: new Set<string>(), hasDescription },
+    props: { groups, groupsVisable, state, hasDescription },
     global: { plugins: [i18n] },
   })
 }

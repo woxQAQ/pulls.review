@@ -3,12 +3,12 @@ import nestedGroups from '../../../test/fixtures/synthetic/nested-groups.json'
 import DiffGroupNav from './DiffGroupNav.vue'
 import { resolveGroups } from './group-utils'
 
-const groups = resolveGroups(nestedGroups.grouped.groups as any, nestedGroups.diff.files as any)
+const groups = resolveGroups(nestedGroups.grouped as any, nestedGroups.diff.files as any).groups
 
 const meta: Meta<typeof DiffGroupNav> = {
   title: 'Diff/DiffGroupNav',
   component: DiffGroupNav,
-  args: { groups, groupsVisable: [], reviewed: new Set() },
+  args: { groups, groupsVisable: [], state: { reviewed: new Set(), reviewedHunks: new Set() } },
 }
 export default meta
 
@@ -21,7 +21,7 @@ export const OneGroupVisible: Story = {
 }
 
 export const PartiallyReviewed: Story = {
-  args: { reviewed: new Set(groups[0]!.files.map(file => file.sha)) },
+  args: { state: { reviewed: new Set(groups[0]!.slices.map(slice => slice.file.sha)), reviewedHunks: new Set() } },
 }
 
 export const SingleGroup: Story = {

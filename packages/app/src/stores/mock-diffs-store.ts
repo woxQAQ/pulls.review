@@ -1,8 +1,9 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { CommentThread, DiffsPayload, GroupedResult, GroupSource, PendingReview, ReviewDraftTarget, ReviewSummary, ReviewVerdict } from '@pulls.review/core/types'
+import type { CommentThread, DirtySet, DiffsPayload, GroupedResult, GroupSource, PendingReview, ReviewDraftTarget, ReviewSummary, ReviewVerdict } from '@pulls.review/core/types'
+import type { ResolvedSlice } from '../components/diff/group-utils'
 import type { DiffsStore, DiffsStoreReviews, DiffsStoreShared, LlmProgress, SharedAnalysisCandidate } from './types'
 import { computed, reactive, ref, shallowRef } from 'vue'
-import { resolveGroups } from '../components/diff/group-utils'
+import { EMPTY_DIRTY, resolveGroups } from '../components/diff/group-utils'
 
 export interface MockReviewsInput {
   threads?: CommentThread[]
@@ -152,6 +153,8 @@ export function createMockDiffsStore(input: {
   diff?: DiffsPayload
   grouped?: GroupedResult
   reviewed?: Iterable<string>
+  /** Hunk fingerprints marked as reviewed, for stories of split files (plans/13). */
+  reviewedHunks?: Iterable<string>
   /** Paths flagged as reviewed-then-changed (see `DiffsStore.changedSinceReviewed`). */
   changedSinceReviewed?: Iterable<string>
   isLoading?: boolean
@@ -189,6 +192,7 @@ export function createMockDiffsStore(input: {
   const error = ref(input.error)
   const isStale = ref(input.isStale ?? false)
   const reviewed = ref(new Set(input.reviewed ?? []))
+  const reviewedHunks = ref(new Set(input.reviewedHunks ?? []))
   const changedSinceReviewed = ref(new Set(input.changedSinceReviewed ?? []))
   const analyzeMode = ref<GroupSource>(grouped.value?.source ?? (llmEnabled ? 'llm' : 'rule-based'))
   const isAnalyzing = ref(input.isAnalyzing ?? false)
@@ -200,7 +204,7 @@ export function createMockDiffsStore(input: {
   const aiResult = computed(() => hasAiResult.value ? grouped.value : undefined)
   // A story can show the "analyzed before the latest commits" state without faking the cache.
   const analysisStale = input.analysisStale ?? false
-  const groups = computed(() => diff.value && grouped.value ? resolveGroups(grouped.value.groups, diff.value.files) : [])
+  const groups = computed(() => diff.value && grouped.value ? resolveGroups(grouped.value, diff.value.files).groups : [])
   // A local ref, not the app's real `state/layout.ts` singleton - a story/test's layout
   // choice shouldn't leak into (or be affected by) the real app's persisted preference.
   const layout = ref(input.layout ?? 'unified')
@@ -236,6 +240,15 @@ export function createMockDiffsStore(input: {
     changedSinceReviewed.value = remaining
   }
 
+  async function setSlicesReviewed(slices: ResolvedSlice[], isReviewed: boolean) {
+    const next = new Set(reviewedHunks.value)
+    for (const slice of slices) {
+      for (const hash of slice.hunkHashes ?? [])
+        isReviewed ? next.add(hash) : next.delete(hash)
+    }
+    reviewedHunks.value = next
+  }
+
   async function setAnalyzeMode(mode: GroupSource) {
     analyzeMode.value = mode
   }
@@ -263,8 +276,10 @@ export function createMockDiffsStore(input: {
     error,
     isStale,
     reviewed,
+    reviewedHunks,
     changedSinceReviewed,
     groups,
+    dirty: EMPTY_DIRTY as DirtySet,
     aiResult,
     analysisStale,
     analyzeMode,
@@ -296,5 +311,6 @@ export function createMockDiffsStore(input: {
     load,
     refresh,
     setReviewed,
+    setSlicesReviewed,
   }) as DiffsStore
 }

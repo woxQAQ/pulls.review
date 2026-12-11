@@ -13,6 +13,7 @@ import { useElementBounding, useElementSize, useEventListener } from '@vueuse/co
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, useId, useTemplateRef, watch } from 'vue'
 import { scrollToElement, scrollToFile } from '../../composables/scrollToFile'
 import { useDragResize } from '../../composables/useDragResize'
+import { fileIsReviewed } from './group-utils'
 import { autoRefresh } from '../../state/auto-refresh'
 import { CHAT_PANEL_DOCK_MIN_WIDTH } from '../../state/chat-panel'
 import { GROUP_SIDEBAR_MAX_RATIO, GROUP_SIDEBAR_MIN_WIDTH, groupSidebarWidth, isWide, showGroupSidebar } from '../../state/group-nav'
@@ -99,7 +100,7 @@ const reviewedCount = computed(() => {
   const store = props.store
   if (!store || !diff.value)
     return 0
-  return diff.value.files.filter(file => store.reviewed.has(file.sha)).length
+  return diff.value.files.filter(file => fileIsReviewed(file, store)).length
 })
 
 // `scroll` doesn't bubble, but a capture-phase listener still sees it on the way down
@@ -189,13 +190,13 @@ function scrollToGroup(key: string) {
   })
 }
 
-function selectFileFromDrawer(sha: string, groupKey: string, parentKey?: string) {
+function selectFileFromDrawer(key: string, groupKey: string, parentKey?: string) {
   if (parentKey)
     collapsedGroups.delete(parentKey)
   collapsedGroups.delete(groupKey)
-  fileCollapse.set(sha, false)
+  fileCollapse.set(key, false)
   nextTick(() => {
-    scrollToFile(props.document ?? document, sha)
+    scrollToFile(props.document ?? document, key)
   })
 }
 
@@ -322,7 +323,7 @@ function refreshFromBanner() {
               <DiffGroupSidebar
                 :groups="groups"
                 :groups-visable="groupsVisable"
-                :reviewed="store!.reviewed"
+                :state="store!"
                 :has-description="!!diff.description?.trim()"
                 :description-visible="descriptionVisible"
                 @select="scrollToGroup"

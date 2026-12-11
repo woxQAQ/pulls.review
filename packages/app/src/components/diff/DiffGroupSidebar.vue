@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ResolvedGroupWithChildren } from './group-utils'
+import type { ResolvedGroupWithChildren, ReviewedState } from './group-utils'
 import ActionIconButton from '@antfu/design/components/Action/ActionIconButton.vue'
 import DisplayDonut from '@antfu/design/components/Display/DisplayDonut.vue'
 import { computed, ref } from 'vue'
@@ -11,7 +11,7 @@ import GroupCategoryIcon from './GroupCategoryIcon.vue'
 const props = defineProps<{
   groups: ResolvedGroupWithChildren[]
   groupsVisable: string[]
-  reviewed: Set<string>
+  state: ReviewedState
   hasDescription?: boolean
   descriptionVisible?: boolean
 }>()
@@ -84,8 +84,8 @@ const rows = computed(() => props.groups.flatMap(group => [
         </span>
       </button>
       <DisplayDonut
-        v-if="groupProgress(group, reviewed)"
-        :value="groupProgress(group, reviewed)"
+        v-if="groupProgress(group, state)"
+        :value="groupProgress(group, state)"
         :size="16"
         :thickness="2"
         class="shrink-0"

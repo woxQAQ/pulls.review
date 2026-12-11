@@ -1,6 +1,5 @@
-import type { FileChange } from '@pulls.review/core/types'
 import type { FileListLayout } from '../../state/file-list'
-import type { ResolvedGroupWithChildren, ResolvedNote } from './group-utils'
+import type { ResolvedGroupWithChildren, ResolvedNote, ResolvedSlice } from './group-utils'
 import { fileRows } from './file-rows'
 
 export type DrawerRow
@@ -23,7 +22,7 @@ export type DrawerRow
     groupKey: string
     depth: number
     name: string
-    files: FileChange[]
+    slices: ResolvedSlice[]
   }
   | {
     key: string
@@ -32,7 +31,7 @@ export type DrawerRow
     parentKey?: string
     depth: number
     name: string
-    file: FileChange
+    slice: ResolvedSlice
     notes?: ResolvedNote[]
   }
   | {
@@ -50,7 +49,7 @@ function appendGroupFiles(
   baseDepth: number,
   parentKey?: string,
 ) {
-  for (const row of fileRows(group.files, group.missing, layout)) {
+  for (const row of fileRows(group.slices, group.missing, layout)) {
     if (row.type === 'folder') {
       rows.push({
         key: `${group.key}:${row.key}`,
@@ -58,10 +57,10 @@ function appendGroupFiles(
         groupKey: group.key,
         depth: baseDepth + row.depth,
         name: row.name,
-        files: row.files!,
+        slices: row.slices!,
       })
     }
-    else if (row.type === 'file' && row.file) {
+    else if (row.type === 'file' && row.slice) {
       rows.push({
         key: `${group.key}:${row.key}`,
         type: 'file',
@@ -69,8 +68,8 @@ function appendGroupFiles(
         parentKey,
         depth: baseDepth + row.depth,
         name: row.name,
-        file: row.file,
-        notes: group.notes.get(row.file.sha),
+        slice: row.slice,
+        notes: group.notes.get(row.slice.key),
       })
     }
     else if (row.type === 'missing') {
@@ -102,7 +101,7 @@ export function buildDrawerRows(
 
   for (const group of groups) {
     const collapsed = collapsedGroups.has(group.key)
-    const hasContent = group.files.length > 0 || group.missing.length > 0 || group.children.length > 0
+    const hasContent = group.slices.length > 0 || group.missing.length > 0 || group.children.length > 0
     rows.push({
       key: `group:${group.key}`,
       type: 'group',
@@ -120,7 +119,7 @@ export function buildDrawerRows(
     for (const child of group.children) {
       const childAsGroup: ResolvedGroupWithChildren = { ...child, children: [] }
       const childCollapsed = collapsedGroups.has(child.key)
-      const childHasContent = child.files.length > 0 || child.missing.length > 0
+      const childHasContent = child.slices.length > 0 || child.missing.length > 0
       rows.push({
         key: `group:${child.key}`,
         type: 'group',

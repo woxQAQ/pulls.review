@@ -68,6 +68,26 @@ describe('buildFileDiff', () => {
   it('cannot highlight that hunk correctly from the patch alone', async () => {
     expect(await functionLineStyle(buildFileDiff(fileChange())!)).not.toBe(await keywordStyle())
   })
+
+  // The plan-13 spike: a slice renders a subset of hunks while the full contents carry
+  // every change, including another slice's. Pierre must render exactly the given hunks.
+  it('renders only the given hunk slice, with line numbers intact, over full contents', () => {
+    const twoHunks = fileChange({
+      additions: 2,
+      deletions: 2,
+      hunks: [
+        { header: '@@ -1,1 +1,1 @@', oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, patch: '-const a = `\n+const a = b`' },
+        { header: '@@ -3,4 +3,4 @@', oldStart: 3, oldLines: 4, newStart: 3, newLines: 4, patch: ' `\n function f() {\n-  return 1\n+  return 2\n }' },
+      ],
+    })
+    const slice = buildFileDiff(twoHunks, contents, [1])!
+    // Exactly the second hunk survives, at its real line numbers; with full contents the
+    // diff is complete (`isPartial` false), so highlighting and expansion still work.
+    expect(slice.hunks).toHaveLength(1)
+    expect(slice.hunks[0]).toMatchObject({ additionStart: 3, additionCount: 4 })
+    expect(slice.isPartial).toBe(false)
+    expect(slice.additionLines.map(line => line.replace(/\n$/, ''))).toEqual(contents.new.replace(/\n$/, '').split('\n'))
+  })
 })
 
 describe('needsFullFileToHighlight', () => {

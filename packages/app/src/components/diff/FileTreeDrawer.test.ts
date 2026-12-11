@@ -65,7 +65,7 @@ describe('fileTreeDrawer', () => {
 
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull()
     expect(document.body.style.overflow).toBe('hidden')
-    const firstFile = store.groups[0]!.files[0]!.path.split('/').pop()!
+    const firstFile = store.groups[0]!.slices[0]!.file.path.split('/').pop()!
     expect(document.body.textContent).toContain(firstFile)
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
@@ -100,15 +100,15 @@ describe('fileTreeDrawer', () => {
     await wrapper.vm.$nextTick()
     await wrapper.vm.$nextTick()
     const firstGroup = store.groups[0]!
-    const firstFile = firstGroup.files[0]!
-    const fileName = firstFile.path.split('/').pop()!
+    const firstSlice = firstGroup.slices[0]!
+    const fileName = firstSlice.file.path.split('/').pop()!
     const buttons = [...document.body.querySelectorAll('button')]
     const fileButton = buttons.find(button => button.textContent?.includes(fileName))
     expect(fileButton).toBeTruthy()
     fileButton!.click()
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.emitted('selectFile')?.[0]).toEqual([firstFile.sha, firstGroup.key, undefined])
+    expect(wrapper.emitted('selectFile')?.[0]).toEqual([firstSlice.key, firstGroup.key, undefined])
     expect(wrapper.emitted('update:open')?.[0]).toEqual([false])
   })
 

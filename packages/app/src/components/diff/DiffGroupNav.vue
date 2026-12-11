@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import type { ResolvedGroupWithChildren } from './group-utils'
+import type { ResolvedGroupWithChildren, ReviewedState } from './group-utils'
 import { computed, ref } from 'vue'
 import DiffGroupNavItem from './DiffGroupNavItem.vue'
 
 const props = defineProps<{
   groups: ResolvedGroupWithChildren[]
   groupsVisable: string[]
-  reviewed: Set<string>
+  state: ReviewedState
   hasDescription?: boolean
   descriptionVisible?: boolean
 }>()
@@ -53,7 +53,7 @@ function onSelectSubgroup(key: string) {
         :key="group.key"
         :group="group"
         :active="groupsVisable.includes(group.key)"
-        :reviewed="reviewed"
+        :state="state"
         :expanded="expandedKey === group.key"
         @select="onSelectSubgroup($event)"
         @toggle="toggleExpanded(group.key)"
@@ -74,7 +74,7 @@ function onSelectSubgroup(key: string) {
           :key="sub.key"
           :group="sub"
           :active="groupsVisable.includes(sub.key)"
-          :reviewed="reviewed"
+          :state="state"
           @select="$emit('select', $event)"
         />
       </div>

@@ -2,7 +2,7 @@
 import type { DiffLineAnnotation, FileDiffLoadedFiles, FileDiffOptions, SelectedLineRange } from '@pierre/diffs'
 import type { CommentThread, DiffSide, FileChange, ReviewDraftTarget } from '@pulls.review/core/types'
 import type { DiffsStore } from '../../stores/types'
-import type { ResolvedNote } from './group-utils'
+import type { ResolvedNote, ResolvedSlice } from './group-utils'
 import ActionButton from '@antfu/design/components/Action/ActionButton.vue'
 import ActionIconButton from '@antfu/design/components/Action/ActionIconButton.vue'
 import DisplayFilePath from '@antfu/design/components/Display/DisplayFilePath.vue'
@@ -25,7 +25,7 @@ import FileStatus from './FileStatus.vue'
 import { fileIsCritical } from './group-utils'
 import { isNoisyFile } from './noisy-files'
 import { ensurePierreDiffsShadowRoot } from './pierre-diffs-shadow'
-import { reviewStatus } from './review-status'
+import { reviewStatus, sliceReviewStatus } from './review-status'
 import ReviewCheckbox from './ReviewCheckbox.vue'
 import ReviewThreadCard from './ReviewThreadCard.vue'
 import { isTestFile } from './test-files'
@@ -34,12 +34,23 @@ import TestMark from './TestMark.vue'
 const props = defineProps<{
   store: DiffsStore
   file: FileChange
-  /** Analysis notes resolved for this file (see `resolveGroups`). */
+  /** The part of `file` this instance renders; absent = the whole file (unsplit). */
+  slice?: ResolvedSlice
+  /** Analysis notes resolved for this slice (see `resolveGroups`). */
   notes?: ResolvedNote[]
 }>()
 
-const status = computed(() => reviewStatus(props.store, props.file))
+// Identity on the page: a split file renders once per group holding a piece of it, so
+// its sha alone no longer keys anchors, collapse state or review toggles.
+const sliceKey = computed(() => props.slice?.key ?? props.file.sha)
+const status = computed(() => props.slice ? sliceReviewStatus(props.store, props.slice) : reviewStatus(props.store, props.file))
 const isReviewed = computed(() => status.value === 'reviewed')
+
+function markReviewed(value: boolean) {
+  if (props.slice?.hunks)
+    return props.store.setSlicesReviewed([props.slice], value)
+  return props.store.setReviewed([props.file.sha], value)
+}
 const reviewToggleClass = computed(() => {
   if (status.value === 'reviewed')
     return 'btn-action-active'
@@ -60,8 +71,8 @@ const containerRef = useTemplateRef<HTMLDivElement>('container')
 // Standalone (stories) there's no `DiffsPage` providing it, so state stays local.
 const collapseState = inject(fileCollapseKey, () => reactive(new Map<string, boolean>()), true)
 const collapsed = computed({
-  get: () => collapseState.get(props.file.sha) ?? (isReviewed.value || isNoisyFile(props.file.path)),
-  set: value => collapseState.set(props.file.sha, value),
+  get: () => collapseState.get(sliceKey.value) ?? (isReviewed.value || isNoisyFile(props.file.path)),
+  set: value => collapseState.set(sliceKey.value, value),
 })
 let instance: PierreFileDiff | undefined
 
@@ -125,7 +136,7 @@ const fileDiff = computed(() => {
     return
   return buildFileDiff(props.file, fullFileLoaded.value
     ? { old: fullOldContent.value, new: fullNewContent.value }
-    : undefined)
+    : undefined, props.slice?.hunks)
 })
 
 // Loads the full file once the diff nears the viewport: a patch alone can't give correct
@@ -402,7 +413,7 @@ watch(isReviewed, (value) => {
 const headerRef = useTemplateRef<HTMLElement>('header')
 watch(collapsed, (value) => {
   const root = headerRef.value?.getRootNode() as ParentNode | undefined
-  const marker = value ? root?.querySelector(`[data-file-start="${props.file.sha}"]`) : undefined
+  const marker = value ? root?.querySelector(`[data-file-start="${sliceKey.value}"]`) : undefined
   if (!marker)
     return
   const margin = Number.parseFloat(getComputedStyle(marker).scrollMarginTop) || 0
@@ -420,7 +431,7 @@ defineExpose({
 <template>
   <div class="sticky top-[calc(var(--diffs-header-height)-1px)] z-file-diff-header mt-2 bg-base">
     <header
-      :id="`file-${file.sha}`"
+      :id="`file-${sliceKey}`"
       ref="header"
       class="relative flex items-center justify-between gap-2 overflow-hidden border border-base px-2 py-1.5"
       role="button"
@@ -429,6 +440,11 @@ defineExpose({
     >
       <div class="min-w-0 flex items-center gap-2 text-sm">
         <DisplayFilePath :path="file.path" class="min-w-0" />
+        <span
+          v-if="slice?.hunks"
+          class="shrink-0 border border-base rounded px-1 text-xs op-fade"
+          :title="$t('file.hunkSliceTitle')"
+        >{{ $t('file.hunkSlice', { count: slice.hunks.length, total: file.hunks.length }) }}</span>
         <TestMark v-if="isTest" />
         <CriticalMark v-if="isCritical" />
       </div>
@@ -437,7 +453,7 @@ defineExpose({
           {{ $t('chat.askAboutSelection') }}
         </ActionButton>
         <span v-if="resolvedCount" class="text-xs op-fade">{{ $t('file.resolved', { n: resolvedCount }) }}</span>
-        <DiffStats v-if="!file.isBinary" :additions="file.additions" :deletions="file.deletions" />
+        <DiffStats v-if="!file.isBinary" :additions="slice?.added ?? file.additions" :deletions="slice?.deleted ?? file.deletions" />
         <span v-else class="text-xs op-fade">{{ $t('file.binary') }}</span>
         <FileStatus :status="file.status" />
         <span v-if="fullFileError" class="text-xs text-red-500" :title="fullFileError.message">{{ $t('file.loadFailed') }}</span>
@@ -455,7 +471,7 @@ defineExpose({
           class="btn-action-sm my--1 cursor-pointer select-none"
           :class="reviewToggleClass"
         >
-          <ReviewCheckbox :status="status" @update="store.setReviewed([file.sha], $event)" />
+          <ReviewCheckbox :status="status" @update="markReviewed" />
           <span>{{ $t('file.reviewed') }}</span>
         </label>
         <ActionIconButton
@@ -473,7 +489,7 @@ defineExpose({
         <span class="i-ph:warning-circle-duotone shrink-0" aria-hidden="true" />
         {{ $t('file.changedSinceReviewed') }}
       </span>
-      <ActionButton size="sm" @click="store.setReviewed([file.sha], true)">
+      <ActionButton size="sm" @click="markReviewed(true)">
         {{ $t('file.markReviewed') }}
       </ActionButton>
     </div>
