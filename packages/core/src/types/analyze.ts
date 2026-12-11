@@ -86,12 +86,25 @@ export type LineNote = v.InferOutput<typeof LineNoteSchema>
  * sees them directly in the `submit_grouping` tool's parameter schema, so `prompt.ts` only
  * needs high-level framing, not a restatement of these per-field rules.
  */
+/**
+ * A file this group holds only part of: which of the file's hunks belong here, by index
+ * into `FileChange.hunks` (numbered `[hunk N]` in the diffs the model reads). A file is
+ * "split" when two or more leaves each declare a disjoint slice of it; together the
+ * slices must cover every hunk exactly once.
+ */
+export const GroupFileSplitSchema = v.object({
+  path: v.pipe(v.string(), v.description('A path from this group\'s filePaths.')),
+  hunks: v.pipe(v.array(v.number()), v.description('Hunk indices this group owns, as numbered [hunk N] in the diff text. Ascending, unique, in range.')),
+})
+export type GroupFileSplit = v.InferOutput<typeof GroupFileSplitSchema>
+
 export const SubmittedGroupLeafSchema = v.object({
   key: v.pipe(v.string(), v.description('Stable, short, kebab-case-ish id, e.g. "docs" or "feature-a".')),
   label: v.pipe(v.string(), v.description('Short, human-readable display name for this group.')),
   summary: v.optional(v.pipe(v.string(), v.description('Concise explanation of the intention of this group (why over what). Rendered as Markdown.'))), // populated only when an llm/web-llm adapter has run
   category: v.pipe(DiffCategorySchema, v.description(`Which part of the system this group touches. ${CATEGORY_GUIDE}`)),
-  filePaths: v.pipe(v.array(v.string()), v.description('File paths belonging directly to this group (not to a child). Every file path given to you MUST end up in exactly one group or child - never both, never omitted.')), // references into DiffsPayload.files by path
+  filePaths: v.pipe(v.array(v.string()), v.description('File paths belonging directly to this group (not to a child). Every file path given to you MUST end up in exactly one group or child - never omitted. Exception: a file that mixes two independent intents MAY be split - then every group holding part of it lists the path here AND declares its hunks in "splits".')), // references into DiffsPayload.files by path
+  splits: v.optional(v.pipe(v.array(GroupFileSplitSchema), v.description('Declare only for a file this group holds part of. Split sparingly: keep files whole unless one file demonstrably mixes two independent intents. Across all groups, a split file\'s hunks must be covered exactly once.'))),
   critical: v.optional(v.pipe(v.boolean(), v.description('Set only when the whole group deserves extra reviewer care (security, data loss, hard to revert). Most groups are not critical.'))),
   fileNotes: v.optional(v.pipe(v.array(FileNoteSchema), v.description('Optional notes about a whole file. Add one only where it saves the reviewer time; never explain the obvious. Most files need none.'))),
   lineNotes: v.optional(v.pipe(v.array(LineNoteSchema), v.description('Optional notes about one specific line. Same bar as fileNotes; prefer a line note when the point is about one spot in the diff.'))),
@@ -120,6 +133,41 @@ export const DiffGroupSchema = withChildren(DiffGroupLeafSchema)
 export type DiffGroup = v.InferOutput<typeof DiffGroupSchema>
 
 /**
+ * What a split file looked like when the analysis ran: its `FileChange.sha` and the
+ * per-hunk fingerprints (`hunkFingerprint`), parallel to its `hunks`. Stamped by the
+ * adapter from the diff it analyzed - the model never sees or computes these. At view
+ * time they let `resolveGroups` keep unchanged hunks in their groups after new commits,
+ * and name what no longer matches (the dirty set) for an incremental re-analysis.
+ */
+export const SplitFileSnapshotSchema = v.object({
+  sha: v.string(),
+  hunkHashes: v.array(v.string()),
+})
+export type SplitFileSnapshot = v.InferOutput<typeof SplitFileSnapshotSchema>
+
+/**
+ * What a saved analysis no longer covers of the diff it is viewed with: the input to an
+ * incremental re-analysis (`plans/13-hunk-level-grouping.md`). Computed by realignment,
+ * never stored - it is only ever the distance between a live diff and a kept result.
+ */
+export interface DirtySet {
+  /** Paths in the diff no group names (added by later commits, or omitted by the model). */
+  newFiles: string[]
+  /** Paths the analysis named that have left the diff. */
+  removedPaths: string[]
+  /** Split files with live hunk indices no group's snapshot matched (new or edited hunks). */
+  changedHunks: { path: string, hunks: number[] }[]
+}
+
+export function dirtySetSize(dirty: DirtySet): number {
+  return dirty.newFiles.length + dirty.removedPaths.length + dirty.changedHunks.reduce((n, entry) => n + entry.hunks.length, 0)
+}
+
+export function isDirtySetEmpty(dirty: DirtySet): boolean {
+  return dirtySetSize(dirty) === 0
+}
+
+/**
  * What an adapter itself decides by analyzing the diff. `source` (which adapter ran)
  * and `generatedAt` (when) are invocation metadata the caller already knows - not
  * something the adapter decides - so they're stamped on separately to normalize this
@@ -129,6 +177,8 @@ export const GroupedResultCoreSchema = v.object({
   overallSummary: v.optional(v.pipe(v.string(), v.description('Short paragraph summarizing the whole PR for a reviewer, rendered as Markdown.'))), // only when an 'llm' or 'web-llm' adapter has run
   groups: v.array(DiffGroupSchema),
   schemaVersion: v.number(), // bump on breaking shape changes, used for cache invalidation
+  /** Snapshots of the files any group splits, keyed by the path the group names. */
+  splitFiles: v.optional(v.record(v.string(), SplitFileSnapshotSchema)),
 })
 export type GroupedResultCore = v.InferOutput<typeof GroupedResultCoreSchema>
 

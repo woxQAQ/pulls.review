@@ -30,7 +30,7 @@ describe('findCoverageIssues', () => {
 
   it('finds missing paths never assigned to a group', () => {
     const analysis: Analysis = { overallSummary: '', groups: [{ key: 'g', label: 'G', category: 'core', filePaths: ['a.ts'] }] }
-    expect(findCoverageIssues(diff, analysis)).toEqual({ missing: ['b.ts', 'c.ts'], duplicated: [], unknown: [] })
+    expect(findCoverageIssues(diff, analysis)).toEqual({ missing: ['b.ts', 'c.ts'], duplicated: [], unknown: [], splits: [] })
   })
 
   it('finds duplicated paths across groups and children', () => {
@@ -41,17 +41,82 @@ describe('findCoverageIssues', () => {
         { key: 'g2', label: 'G2', category: 'core', filePaths: [], children: [{ key: 'c1', label: 'C1', category: 'core', filePaths: ['a.ts', 'b.ts', 'c.ts'] }] },
       ],
     }
-    expect(findCoverageIssues(diff, analysis)).toEqual({ missing: [], duplicated: ['a.ts'], unknown: [] })
+    expect(findCoverageIssues(diff, analysis)).toEqual({ missing: [], duplicated: ['a.ts'], unknown: [], splits: [] })
   })
 
   it('finds unknown paths not present in the diff', () => {
     const analysis: Analysis = { overallSummary: '', groups: [{ key: 'g', label: 'G', category: 'core', filePaths: ['a.ts', 'b.ts', 'c.ts', 'z.ts'] }] }
-    expect(findCoverageIssues(diff, analysis)).toEqual({ missing: [], duplicated: [], unknown: ['z.ts'] })
+    expect(findCoverageIssues(diff, analysis)).toEqual({ missing: [], duplicated: [], unknown: ['z.ts'], splits: [] })
   })
 
   it('reports nothing when every path is covered exactly once', () => {
     const analysis: Analysis = { overallSummary: '', groups: [{ key: 'g', label: 'G', category: 'core', filePaths: ['a.ts', 'b.ts', 'c.ts'] }] }
-    expect(findCoverageIssues(diff, analysis)).toEqual({ missing: [], duplicated: [], unknown: [] })
+    expect(findCoverageIssues(diff, analysis)).toEqual({ missing: [], duplicated: [], unknown: [], splits: [] })
+  })
+
+  const twoHunks = [
+    { header: '@@ -1,1 +1,1 @@', oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, patch: 'x' },
+    { header: '@@ -9,1 +9,1 @@', oldStart: 9, oldLines: 1, newStart: 9, newLines: 1, patch: 'y' },
+  ]
+
+  it('accepts a file split across groups when the slices partition its hunks', () => {
+    const diff = diffWithFiles([file({ path: 'a.ts', hunks: twoHunks })])
+    const analysis: Analysis = {
+      overallSummary: '',
+      groups: [
+        { key: 'g1', label: 'G1', category: 'core', filePaths: ['a.ts'], splits: [{ path: 'a.ts', hunks: [0] }] },
+        { key: 'g2', label: 'G2', category: 'core', filePaths: ['a.ts'], splits: [{ path: 'a.ts', hunks: [1] }] },
+      ],
+    }
+    expect(findCoverageIssues(diff, analysis)).toEqual({ missing: [], duplicated: [], unknown: [], splits: [] })
+  })
+
+  it('rejects a split that mixes a whole-file claim with a slice', () => {
+    const diff = diffWithFiles([file({ path: 'a.ts', hunks: twoHunks })])
+    const analysis: Analysis = {
+      overallSummary: '',
+      groups: [
+        { key: 'g1', label: 'G1', category: 'core', filePaths: ['a.ts'] },
+        { key: 'g2', label: 'G2', category: 'core', filePaths: ['a.ts'], splits: [{ path: 'a.ts', hunks: [1] }] },
+      ],
+    }
+    expect(findCoverageIssues(diff, analysis).splits).toHaveLength(1)
+  })
+
+  it('rejects splits with gaps, overlaps or out-of-range hunks', () => {
+    const diff = diffWithFiles([file({ path: 'a.ts', hunks: twoHunks })])
+    const gap: Analysis = {
+      overallSummary: '',
+      groups: [
+        { key: 'g1', label: 'G1', category: 'core', filePaths: ['a.ts'], splits: [{ path: 'a.ts', hunks: [0] }] },
+        { key: 'g2', label: 'G2', category: 'core', filePaths: ['a.ts'], splits: [{ path: 'a.ts', hunks: [0] }] },
+      ],
+    }
+    const issues = findCoverageIssues(diff, gap).splits
+    expect(issues.some(line => line.includes('assigned to two groups'))).toBe(true)
+    expect(issues.some(line => line.includes('not covered'))).toBe(true)
+
+    const outOfRange: Analysis = {
+      overallSummary: '',
+      groups: [
+        { key: 'g1', label: 'G1', category: 'core', filePaths: ['a.ts'], splits: [{ path: 'a.ts', hunks: [0] }] },
+        { key: 'g2', label: 'G2', category: 'core', filePaths: ['a.ts'], splits: [{ path: 'a.ts', hunks: [7] }] },
+      ],
+    }
+    expect(findCoverageIssues(diff, outOfRange).splits.some(line => line.includes('out of range'))).toBe(true)
+  })
+
+  it('rejects a splits entry for a path the group does not list', () => {
+    const diff = diffWithFiles([file({ path: 'a.ts', hunks: twoHunks }), file({ path: 'b.ts' })])
+    const analysis: Analysis = {
+      overallSummary: '',
+      groups: [
+        { key: 'g1', label: 'G1', category: 'core', filePaths: ['a.ts'], splits: [{ path: 'b.ts', hunks: [0] }] },
+      ],
+    }
+    const issues = findCoverageIssues(diff, analysis)
+    expect(issues.unknown).toEqual(['b.ts (in splits but not in filePaths)'])
+    expect(issues.missing).toEqual(['b.ts'])
   })
 })
 

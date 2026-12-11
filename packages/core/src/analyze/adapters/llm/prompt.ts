@@ -19,7 +19,7 @@ export function renderFilesAsText(files: FileChange[]): string {
     // omitting their diff body saves tokens without losing anything a reviewer needs.
     if (isGeneratedPath(file.path))
       return `${header}\n(generated file, diff omitted to save tokens)`
-    const body = file.hunks.map(hunk => `${hunk.header}\n${hunk.patch}`).join('\n')
+    const body = file.hunks.map((hunk, index) => `[hunk ${index}] ${hunk.header}\n${hunk.patch}`).join('\n')
     return `${header}\n${body}`
   }).join('\n\n')
 }
@@ -32,6 +32,7 @@ You organize a GitHub pull request's changed files into review groups, so a revi
 
 <grouping_principles>
 - Group by intent, not by directory. One feature touching several modules is ONE group.
+- Keep files whole. Split a file across groups (with "splits") only when it demonstrably mixes two independent intents - e.g. a barrel index file or a schema touched by two features. A split must declare disjoint hunks that together cover the file's hunks exactly once, citing them as the [hunk N] numbers shown in the diffs.
 - Keep groups flat. Use "children" only when a group is too large to read in one pass (more than 15 files) and splits into clearly distinct sub-areas. Never create a single-file child or a group with only one child.
 - Use the fewest groups that still separate independent intents. A typical PR has 1-5 groups.
 - Tests, stories and fixtures usually go in a group of their own, separate from the code they cover.
@@ -126,6 +127,8 @@ function buildManifestFileLine(file: FileChange): string {
   const basename = file.path.slice(file.path.lastIndexOf('/') + 1)
   const rename = file.previousPath ? ` (from ${file.previousPath})` : ''
   const fields = [`${basename}${rename}`, STATUS_LETTERS[file.status], `+${file.additions}/-${file.deletions}`]
+  if (file.hunks.length > 1)
+    fields.push(`${file.hunks.length} hunks`)
   const tag = isGeneratedPath(file.path) ? '[generated]' : file.isBinary ? '[binary]' : buildHunkContextTag(file)
   if (tag)
     fields.push(tag)

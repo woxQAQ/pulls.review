@@ -25,32 +25,79 @@ export interface CoverageIssues {
   missing: string[]
   duplicated: string[]
   unknown: string[]
+  /** Model-readable problems with split declarations (gaps, overlaps, half-declared splits). */
+  splits: string[]
 }
 
 export function findCoverageIssues(diff: DiffsPayload, analysis: Analysis): CoverageIssues {
-  const knownPaths = new Set(diff.files.map(file => file.path))
-  const seen = new Set<string>()
-  const duplicated = new Set<string>()
+  const filesByPath = new Map(diff.files.map(file => [file.path, file]))
+  const occurrences = new Map<string, { hunks?: number[] }[]>()
   const unknown: string[] = []
 
-  const visit = (path: string) => {
-    if (!knownPaths.has(path)) {
-      unknown.push(path)
-      return
+  const visit = (leaf: { filePaths: string[], splits?: { path: string, hunks: number[] }[] }) => {
+    const splitByPath = new Map((leaf.splits ?? []).map(split => [split.path, split.hunks]))
+    for (const split of leaf.splits ?? []) {
+      if (!leaf.filePaths.includes(split.path))
+        unknown.push(`${split.path} (in splits but not in filePaths)`)
     }
-    if (seen.has(path))
-      duplicated.add(path)
-    seen.add(path)
+    for (const path of leaf.filePaths) {
+      if (!filesByPath.has(path)) {
+        unknown.push(path)
+        continue
+      }
+      const list = occurrences.get(path) ?? []
+      list.push({ hunks: splitByPath.get(path) })
+      occurrences.set(path, list)
+    }
   }
 
   for (const group of analysis.groups) {
-    group.filePaths.forEach(visit)
+    visit(group)
     for (const child of group.children ?? [])
-      child.filePaths.forEach(visit)
+      visit(child)
   }
 
-  const missing = diff.files.map(file => file.path).filter(path => !seen.has(path))
-  return { missing, duplicated: [...duplicated], unknown }
+  const duplicated: string[] = []
+  const splits: string[] = []
+  for (const [path, list] of occurrences) {
+    const file = filesByPath.get(path)!
+    const splitCount = list.filter(occurrence => occurrence.hunks !== undefined).length
+    if (splitCount === 0) {
+      if (list.length > 1)
+        duplicated.push(path)
+      continue
+    }
+    if (splitCount !== list.length) {
+      splits.push(`${path}: split between groups but also listed as a whole file - every group holding part of a split file must declare its hunks in "splits"`)
+      continue
+    }
+    const owner = new Map<number, number>()
+    list.forEach((occurrence, groupIndex) => {
+      const seen = new Set<number>()
+      for (const index of occurrence.hunks!) {
+        if (!Number.isInteger(index) || index < 0 || index >= file.hunks.length) {
+          splits.push(`${path}: hunk ${index} is out of range (the file has ${file.hunks.length} hunks, numbered 0-${file.hunks.length - 1})`)
+          continue
+        }
+        if (seen.has(index)) {
+          splits.push(`${path}: hunk ${index} declared twice by the same group`)
+          continue
+        }
+        seen.add(index)
+        const previous = owner.get(index)
+        if (previous !== undefined)
+          splits.push(`${path}: hunk ${index} is assigned to two groups`)
+        else
+          owner.set(index, groupIndex)
+      }
+    })
+    const uncovered = file.hunks.map((_, index) => index).filter(index => !owner.has(index))
+    if (uncovered.length > 0)
+      splits.push(`${path}: hunks ${uncovered.join(', ')} are not covered by any group - a split file's hunks must be covered exactly once`)
+  }
+
+  const missing = diff.files.map(file => file.path).filter(path => !occurrences.has(path))
+  return { missing, duplicated, unknown, splits }
 }
 
 /** The model-facing list of what a grouping got wrong, ending in `fix` - `undefined` when nothing did. */
@@ -62,6 +109,7 @@ export function describeCoverageIssues(issues: CoverageIssues, fix: string): str
     lines.push(`Duplicated paths: ${issues.duplicated.join(', ')}`)
   if (issues.unknown.length > 0)
     lines.push(`Unknown paths: ${issues.unknown.join(', ')}`)
+  lines.push(...issues.splits)
   if (lines.length === 0)
     return undefined
   lines.push(fix)
@@ -147,7 +195,11 @@ function normalizeGroupArguments(value: unknown): unknown {
   if (!group || typeof group !== 'object' || Array.isArray(group))
     return group
   const record = group as Record<string, unknown>
-  const normalized: Record<string, unknown> = { ...record, filePaths: parseJsonString(record.filePaths) }
+  const normalized: Record<string, unknown> = {
+    ...record,
+    filePaths: parseJsonString(record.filePaths),
+    splits: parseJsonString(record.splits),
+  }
   if (record.children !== undefined) {
     const children = parseJsonString(record.children)
     normalized.children = Array.isArray(children) ? children.map(normalizeGroupArguments) : children

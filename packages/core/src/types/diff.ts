@@ -14,6 +14,29 @@ export const DiffHunkSchema = v.object({
 })
 export type DiffHunk = v.InferOutput<typeof DiffHunkSchema>
 
+/**
+ * A hunk's stable identity across commits: an FNV-1a 64-bit fingerprint of its patch
+ * text (the `+`/`-`/` ` lines), sync and spec-stable so a fingerprint computed by one
+ * client (e.g. the author of a shared analysis) matches one computed by any other.
+ * The header is deliberately excluded: its line numbers shift when content above the
+ * hunk changes, which is exactly the case the fingerprint must survive. Context lines
+ * inside the patch mean an edit touching a hunk's context also changes its fingerprint
+ * - conservative, but always honest about what changed.
+ */
+export function hunkFingerprint(patch: string): string {
+  let hash = 0xcbf29ce484222325n
+  for (let i = 0; i < patch.length; i++) {
+    hash ^= BigInt(patch.charCodeAt(i))
+    hash = BigInt.asUintN(64, hash * 0x100000001b3n)
+  }
+  return hash.toString(16).padStart(16, '0')
+}
+
+/** Per-hunk fingerprints of a file, parallel to `file.hunks`. */
+export function hunkFingerprints(file: FileChange): string[] {
+  return file.hunks.map(hunk => hunkFingerprint(hunk.patch))
+}
+
 export const FileChangeSchema = v.object({
   path: v.string(),
   previousPath: v.optional(v.string()), // for renames
