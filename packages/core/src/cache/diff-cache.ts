@@ -5,7 +5,9 @@ import type { DiffsPayload } from '../types/diff'
 import type { ReviewMarks } from './review-marks'
 import type { LlmSession, PersistedGroupSource, PrCacheBody, PrCacheEntry, PrCacheMeta } from './schema'
 import * as v from 'valibot'
+import { hunkFingerprints } from '../types/diff'
 import { isListed } from '../types/source'
+import { SLICE_MARKS_PREFIX } from './review-marks'
 import { PrCacheBodySchema, PrCacheMetaSchema } from './schema'
 
 const META_PREFIX = 'pr-meta:'
@@ -164,22 +166,59 @@ export function createDiffCache(storage: Storage, reviewMarks: ReviewMarks, budg
       storage.removeItem(`${META_PREFIX}${meta.key}`),
       storage.removeItem(`${BODY_PREFIX}${meta.key}`),
     ]))
-    await reviewMarks.prune(new Set(kept.flatMap(meta => meta.fileShas)))
+
+    // Slice marks key on hunk content, not file shas, so pruning them needs the kept
+    // entries' hunk fingerprints and their analyses' snapshots - bodies are read only
+    // when slice marks exist at all (a plain eviction stays metadata-only).
+    let hunkHashes: Set<string> | undefined
+    if ((await storage.getKeys(SLICE_MARKS_PREFIX)).length > 0) {
+      hunkHashes = new Set()
+      for (const meta of kept) {
+        const body = await getBody(meta.key)
+        if (!body)
+          continue
+        for (const file of body.diff.files)
+          hunkFingerprints(file).forEach(hash => hunkHashes!.add(hash))
+        for (const result of Object.values(body.analyzedBy))
+          for (const snapshot of Object.values(result?.splitFiles ?? {}))
+            snapshot.hunkHashes.forEach(hash => hunkHashes!.add(hash))
+      }
+    }
+    await reviewMarks.prune(new Set(kept.flatMap(meta => meta.fileShas)), hunkHashes)
   }
 
   /**
-   * Paths of `diff` whose previous `sha` was reviewed but has since changed, plus the
-   * still-present paths already flagged on `existing` - a flag only clears when the
-   * user marks the file again (`setChangedSinceReviewed`), not by further commits.
+   * Paths of `diff` that were reviewed but have since changed: a whole-file mark on
+   * the previous `sha`, or - for a split file - a slice mark whose hunk no longer
+   * exists in the new version (edited away or reverted), plus the still-present paths
+   * already flagged on `existing`. A flag only clears when the user marks the file
+   * again (`setChangedSinceReviewed`), not by further commits.
    */
   async function changedSinceReviewed(existing: PrCacheEntry, diff: DiffsPayload): Promise<string[]> {
-    const previousSha = new Map(existing.diff.files.map(file => [file.path, file.sha]))
-    const reviewed = await reviewMarks.get([...previousSha.values()])
+    const previousByPath = new Map(existing.diff.files.map(file => [file.path, file]))
     const flagged = new Set(existing.changedSinceReviewed)
+    const changed = diff.files.filter((file) => {
+      const previous = previousByPath.get(file.path)
+      return previous !== undefined && previous.sha !== file.sha
+    })
+    if (changed.length === 0)
+      return diff.files.filter(file => flagged.has(file.path)).map(file => file.path)
+
+    const reviewed = await reviewMarks.get(changed.map(file => previousByPath.get(file.path)!.sha))
+    const reviewedSlices = await reviewMarks.getSlices(changed.flatMap(file => hunkFingerprints(previousByPath.get(file.path)!)))
+
     return diff.files
       .filter((file) => {
-        const previous = previousSha.get(file.path)
-        return flagged.has(file.path) || (previous !== undefined && previous !== file.sha && reviewed.has(previous))
+        if (flagged.has(file.path))
+          return true
+        const previous = previousByPath.get(file.path)
+        if (!previous || previous.sha === file.sha)
+          return false
+        if (reviewed.has(previous.sha))
+          return true
+        // A hunk the reviewer marked is gone from (or edited in) the new version.
+        const liveHashes = new Set(hunkFingerprints(file))
+        return hunkFingerprints(previous).some(hash => reviewedSlices.has(hash) && !liveHashes.has(hash))
       })
       .map(file => file.path)
   }

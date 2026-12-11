@@ -5,6 +5,7 @@ import { createStorage } from 'unstorage'
 import memoryDriver from 'unstorage/drivers/memory'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { computeEntrySizeBytes, createDiffCache } from './diff-cache'
+import { hunkFingerprint } from '../types/diff'
 import { createReviewMarks } from './review-marks'
 
 let storage: Storage
@@ -111,6 +112,25 @@ describe('diff cache', () => {
     await cache.setChangedSinceReviewed('a', [])
     await cache.putDiff('a', { ...revised, files: [{ ...file, sha: 'sha-4' }] }, 'sha-4')
     expect((await cache.get('a'))!.changedSinceReviewed).toEqual([])
+  })
+
+  it('putDiff flags a split file whose reviewed hunk was edited away, and not when the hunk survives', async () => {
+    const { cache, marks } = cacheWith()
+    const hunk = (patch: string, start: number) => ({ header: `@@ -${start},1 +${start},1 @@`, oldStart: start, oldLines: 1, newStart: start, newLines: 1, patch })
+    const base = makeEntry('a', 'sha-1', 1000)
+    const file = { ...base.diff.files[0]!, hunks: [hunk('one', 1), hunk('two', 9)] }
+    await cache.put({ ...base, diff: { ...base.diff, files: [file] } })
+    await marks.setSlices([hunkFingerprint('two')], true)
+
+    // hunk 'two' survives an edit to hunk 'one': the file changed, the read hunk stands.
+    const edited = { ...file, sha: 'sha-2', hunks: [hunk('one edited', 1), hunk('two', 9)] }
+    await cache.putDiff('a', { ...base.diff, files: [edited] }, 'sha-2')
+    expect((await cache.get('a'))!.changedSinceReviewed).toEqual([])
+
+    // hunk 'two' edited away: what was reviewed is no longer on screen.
+    const revised = { ...file, sha: 'sha-3', hunks: [hunk('one', 1), hunk('two edited', 9)] }
+    await cache.putDiff('a', { ...base.diff, files: [revised] }, 'sha-3')
+    expect((await cache.get('a'))!.changedSinceReviewed).toEqual(['a.ts'])
   })
 
   it('putDiff does not flag unreviewed or unchanged files', async () => {

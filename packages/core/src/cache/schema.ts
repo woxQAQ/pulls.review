@@ -83,7 +83,7 @@ export type PrCacheEntry = Pick<PrCacheMeta, 'key' | 'headSha' | 'lastViewedAt' 
  * referenced again (e.g. a rebase, or the same file touched in a later PR).
  */
 export const FileReviewStateSchema = v.object({
-  sha: v.string(), // primary key, same sha as FileChange.sha
+  sha: v.string(), // primary key: a FileChange.sha for a whole file, `sliceMarkId` (fileSha:hunkHash) for one hunk of a split file
   reviewedAt: v.number(), // epoch ms
 })
 export type FileReviewState = v.InferOutput<typeof FileReviewStateSchema>
