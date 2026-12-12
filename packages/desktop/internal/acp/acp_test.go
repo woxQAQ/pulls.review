@@ -11,9 +11,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/antfu/pulls.review/packages/desktop/internal/acp"
-	"github.com/antfu/pulls.review/packages/desktop/internal/locate"
-	"github.com/antfu/pulls.review/packages/desktop/internal/testrepo"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/acp"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/locate"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/testrepo"
 )
 
 // fakeService registers the fake agent (this test binary, re-executed) as a custom agent,

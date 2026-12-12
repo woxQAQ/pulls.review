@@ -15,7 +15,7 @@ import (
 
 	acpsdk "github.com/coder/acp-go-sdk"
 
-	"github.com/antfu/pulls.review/packages/desktop/internal/locate"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/locate"
 )
 
 // AgentModel is one model an agent offers for its sessions.

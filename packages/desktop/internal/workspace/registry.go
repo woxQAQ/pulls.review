@@ -17,8 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/antfu/pulls.review/packages/desktop/internal/gitx"
-	"github.com/antfu/pulls.review/packages/desktop/internal/locate"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/gitx"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/locate"
 )
 
 // Project is one registered repository, as the project rail shows it.

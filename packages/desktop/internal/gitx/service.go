@@ -6,7 +6,7 @@ import (
 	"encoding/hex"
 	"strings"
 
-	"github.com/antfu/pulls.review/packages/desktop/internal/locate"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/locate"
 )
 
 // GitService answers a page's questions about one registered project by running `git` in

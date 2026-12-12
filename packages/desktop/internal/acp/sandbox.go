@@ -12,7 +12,7 @@ import (
 
 	acpsdk "github.com/coder/acp-go-sdk"
 
-	"github.com/antfu/pulls.review/packages/desktop/internal/gitx"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/gitx"
 )
 
 // StreamEvent is one thing a prompt turn tells the page. The page turns these into its

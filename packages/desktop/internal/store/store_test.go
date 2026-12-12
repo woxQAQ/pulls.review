@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/antfu/pulls.review/packages/desktop/internal/locate"
-	"github.com/antfu/pulls.review/packages/desktop/internal/store"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/locate"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/store"
 )
 
 // The cache directory is shared with the CLI build, so a key with `:` in it has to map to

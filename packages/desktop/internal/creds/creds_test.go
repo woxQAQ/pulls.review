@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/antfu/pulls.review/packages/desktop/internal/creds"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/creds"
 )
 
 // A token in the environment is what the app reads: it never stores one of its own, so

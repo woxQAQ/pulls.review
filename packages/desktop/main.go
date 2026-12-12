@@ -17,11 +17,11 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/antfu/pulls.review/packages/desktop/internal/acp"
-	"github.com/antfu/pulls.review/packages/desktop/internal/creds"
-	"github.com/antfu/pulls.review/packages/desktop/internal/gitx"
-	"github.com/antfu/pulls.review/packages/desktop/internal/store"
-	"github.com/antfu/pulls.review/packages/desktop/internal/workspace"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/acp"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/creds"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/gitx"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/store"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/workspace"
 )
 
 // RepoChangedEvent tells the page that the project on screen changed under it: new

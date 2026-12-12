@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/antfu/pulls.review/packages/desktop/internal/locate"
-	"github.com/antfu/pulls.review/packages/desktop/internal/testrepo"
-	"github.com/antfu/pulls.review/packages/desktop/internal/workspace"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/locate"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/testrepo"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/workspace"
 )
 
 func service(t *testing.T) (*workspace.ProjectService, *workspace.Registry, string) {
@@ -62,7 +62,7 @@ func TestListDescribesRepository(t *testing.T) {
 	ctx := context.Background()
 	projects, _, _ := service(t)
 	repo := testrepo.Init(t)
-	testrepo.Run(t, repo, "remote", "add", "origin", "git@github.com:antfu/pulls.review.git")
+	testrepo.Run(t, repo, "remote", "add", "origin", "git@github.com:woxQAQ/pulls.review.git")
 	testrepo.Write(t, repo, "a.txt", "one\ntwo\n")
 
 	project, err := projects.Add(ctx, repo)
@@ -78,7 +78,7 @@ func TestListDescribesRepository(t *testing.T) {
 	if project.DirtyFiles != 1 {
 		t.Fatalf("dirty files = %d", project.DirtyFiles)
 	}
-	if project.Github == nil || project.Github.Owner != "antfu" || project.Github.Repo != "pulls.review" {
+	if project.Github == nil || project.Github.Owner != "woxQAQ" || project.Github.Repo != "pulls.review" {
 		t.Fatalf("github = %+v", project.Github)
 	}
 	if project.CommonDir == "" {

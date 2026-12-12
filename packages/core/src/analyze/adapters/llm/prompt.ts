@@ -45,7 +45,7 @@ You organize a GitHub pull request's changed files into review groups, so a revi
 </grouping_principles>`
 
 const OUTPUT_SECTION = `<output>
-- "summary" and "overallSummary" explain why over what, in 1-3 sentences of Markdown.
+- "summary" and "overallSummary" explain the intent, not the mechanics, in 1-3 sentences of Markdown. Take the intent from the PR description and commit messages when they state one. Bad: \"Adds a retry option to the HTTP client and wires it through config.\" Good: \"Flaky CI calls kept aborting the sync job; this retries them with backoff.\" For mechanical groups (lockfiles, generated files), a plain what is fine - do not invent a motive.
 - "key" is short, stable kebab-case. "label" is at most 4 words.
 - "fileNotes", "lineNotes" and "critical" are optional and sparing. Add a note only where it saves the reviewer time - non-obvious logic, a subtle behavior change, a risk - never to explain the obvious. Mark "critical" only what deserves extra care; most groups and files are not critical.
 - Write "label", "summary", "overallSummary" and note "text" in the language named at the end of the user message. Keep code, paths and identifiers as they are.
@@ -54,7 +54,7 @@ const OUTPUT_SECTION = `<output>
 export const AGENT_SYSTEM_PROMPT = `${ROLE_SECTION}
 
 <workflow>
-1. Read the manifest and form a grouping hypothesis from paths and hunk headers.
+1. Read the manifest and form a grouping hypothesis from paths and hunk headers. Use the PR description and commit messages to understand why these changes exist.
 2. Call read_diffs only where the hypothesis is uncertain, or where a change looks risky enough to deserve a note. Batch paths into one call. Never read [generated] or [binary] paths.
 3. Call submit_grouping once. If it returns an error, fix exactly what it names and call it again.
 </workflow>
@@ -79,7 +79,7 @@ export function buildCliAgentSystemPrompt({ patchPath, repository }: CliAgentPro
   return `${ROLE_SECTION}
 
 <workflow>
-1. Read the manifest and form a grouping hypothesis from paths and hunk headers.
+1. Read the manifest and form a grouping hypothesis from paths and hunk headers. Use the PR description and commit messages to understand why these changes exist.
 2. The full patch is at ${patchPath}; read it (or parts of it) only where the hypothesis is uncertain, or where a change looks risky enough to deserve a note. ${files} Never read [generated] or [binary] paths.
 3. Finish by answering with the grouping as JSON matching the schema, and nothing else.
 </workflow>

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/antfu/pulls.review/packages/desktop/internal/gitx"
-	"github.com/antfu/pulls.review/packages/desktop/internal/locate"
-	"github.com/antfu/pulls.review/packages/desktop/internal/testrepo"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/gitx"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/locate"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/testrepo"
 )
 
 // The working tree diff must include untracked files without touching the user's index:

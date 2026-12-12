@@ -1,4 +1,4 @@
-module github.com/antfu/pulls.review/packages/desktop
+module github.com/woxQAQ/pulls.review/packages/desktop
 
 go 1.27.3
 

@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/antfu/pulls.review/packages/desktop/internal/locate"
+	"github.com/woxQAQ/pulls.review/packages/desktop/internal/locate"
 )
 
 // GlobalScope names the app-level cache, for diffs that belong to no project (a GitHub
